@@ -74,7 +74,7 @@ export const metadata: Metadata = {
 // changed from legitimate interests to consent. That is a material change, not
 // a wording fix, so the effective date moves rather than only the update date.
 const EFFECTIVE_DATE = 'September 1, 2026';
-const LAST_UPDATED = 'September 1, 2026';
+const LAST_UPDATED = 'December 15, 2026';
 const GA4_EVENT_RETENTION = '2 months';
 const GA4_USER_RETENTION = '14 months';
 
@@ -215,16 +215,24 @@ export default function PrivacyPage() {
           <li>
             Your account: a GitAll user ID, your handle, a display name, which
             provider is primary, when you last changed your handle, whether your
-            profile is public, and creation and update timestamps.
+            profile is public, whether it shows agent-attributed commits, and
+            creation and update timestamps.
           </li>
           <li>
             One record per connected account: the provider, the account ID, the
             username, the avatar URL, and when it was verified.
           </li>
+          <li>
+            Only if you turn on “Agent-attributed commits”: a summary of how
+            many commits in your public GitHub repositories are attributed to AI
+            coding agents, the count for each agent, the dates it covers, and
+            when it was calculated. Turning the setting off deletes it.
+          </li>
         </ul>
         <p>
-          We keep this until you delete your account. Deleting removes both the
-          account record and every connected-account record.
+          Otherwise, we keep this until you delete your account. Deleting
+          removes the account record, every connected-account record, and any
+          saved summary.
         </p>
       </Section>
 
@@ -240,8 +248,10 @@ export default function PrivacyPage() {
           gitall.app/u/&lt;your-handle&gt; readable by anyone and eligible to be
           listed in our sitemap and indexed by search engines. A published
           profile shows your handle, your display name, and the username and
-          avatar for each connected account. It does not show your GitAll user
-          ID or your provider account IDs.
+          avatar for each connected account. If you turn on “Agent-attributed
+          commits”, it also shows how many of your commits are attributed to AI
+          coding agents. It does not show your GitAll user ID or your provider
+          account IDs.
         </p>
         <p>
           While your profile is private, that URL returns “not found” to
@@ -256,8 +266,14 @@ export default function PrivacyPage() {
           When you are signed in, we fetch your contribution data using your own
           access token rather than the public API. Depending on the provider and
           the scopes you granted, this may include activity in private
-          repositories. We use it to render your heatmap and we do not store it
-          — it is fetched for the page you are looking at and discarded.
+          repositories. We use it to render your heatmap and, with one
+          exception, we do not store it — it is fetched for the page you are
+          looking at and discarded.
+        </p>
+        <p>
+          The exception is the agent summary described under “What we store on
+          our servers”. It is saved only while you have “Agent-attributed
+          commits” turned on, and it never includes private repositories.
         </p>
       </Section>
 

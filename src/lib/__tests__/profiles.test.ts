@@ -9,6 +9,7 @@ const store = vi.hoisted(() => ({
   connections: [] as Array<Record<string, unknown>>,
   handleHistory: [] as Array<Record<string, unknown>>,
   agentSummaries: [] as Array<Record<string, unknown>>,
+  agentActivityDays: [] as Array<Record<string, unknown>>,
   available: true,
 }));
 
@@ -164,6 +165,12 @@ vi.mock('@/lib/db', () => {
       );
       return [];
     }
+    if (q.startsWith('DELETE FROM agent_activity_days WHERE user_id')) {
+      store.agentActivityDays = store.agentActivityDays.filter(
+        (r) => r.user_id !== params[0],
+      );
+      return [];
+    }
     if (q.startsWith('DELETE FROM users WHERE id')) {
       store.users = store.users.filter((u) => u.id !== params[0]);
       return [];
@@ -232,6 +239,7 @@ function seed({ isPublic }: { isPublic: boolean }) {
   store.available = true;
   store.handleHistory = [];
   store.agentSummaries = [];
+  store.agentActivityDays = [];
   store.users = [
     {
       id: '01J0000000000000000000USER',
@@ -911,6 +919,25 @@ describe('deleteUser', () => {
     // Reservation protects a live account's embeds. There is no account left.
     expect(store.handleHistory).toHaveLength(0);
     await expect(isHandleAvailable('jane-doe')).resolves.toBe(true);
+  });
+
+  it("removes the user's imported agent activity and nobody else's", async () => {
+    const day = {
+      source: 'claude',
+      date: '2026-12-14',
+      sessions: 2,
+      messages: 40,
+    };
+    store.agentActivityDays = [
+      { user_id: USER_ID, ...day },
+      { user_id: OTHER_USER_ID, ...day },
+    ];
+
+    await deleteUser(USER_ID);
+
+    expect(store.agentActivityDays).toEqual([
+      { user_id: OTHER_USER_ID, ...day },
+    ]);
   });
 
   it('leaves other users untouched', async () => {

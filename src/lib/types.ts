@@ -55,6 +55,26 @@ export interface ContributionData {
   agentSummaryComputedAt?: number;
 }
 
+/**
+ * Agents whose daily usage an owner can import. Self-reported, and
+ * deliberately not a {@link Platform}, so it stays out of commit lookups and
+ * the integrated commit graph.
+ */
+export type AgentActivitySource = Extract<AgentId, 'claude'>;
+
+export interface AgentActivityDay {
+  /** `YYYY-MM-DD`, exactly as the agent's own file reports it. */
+  date: string;
+  sessions: number;
+  messages: number;
+}
+
+export interface AgentActivity {
+  source: AgentActivitySource;
+  /** Active days only, oldest first. */
+  days: AgentActivityDay[];
+}
+
 export type ConnectionProvider = 'github' | 'gitlab' | 'bitbucket';
 
 export interface Connection {
