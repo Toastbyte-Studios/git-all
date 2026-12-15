@@ -502,14 +502,14 @@ export async function setVisibility(
 
 /**
  * Deletes a user, every connection belonging to them, every handle they
- * have released, and any saved agent summaries.
+ * have released, any saved agent summaries, and any imported agent activity.
  *
- * `connections.user_id`, `handle_history.user_id` and
- * `agent_summaries.user_id` are all declared ON DELETE CASCADE, so deleting
- * the `users` row alone *should* be sufficient —
+ * `connections.user_id`, `handle_history.user_id`, `agent_summaries.user_id`
+ * and `agent_activity_days.user_id` are all declared ON DELETE CASCADE, so
+ * deleting the `users` row alone *should* be sufficient —
  * but SQLite only enforces foreign keys when `PRAGMA foreign_keys = ON`, and
  * D1's behaviour here is not something we want an erasure path to depend on.
- * All four deletes are therefore issued explicitly, in one `batch()` so they
+ * All five deletes are therefore issued explicitly, in one `batch()` so they
  * share a transaction. This is correct whether or not the cascade fires; if it
  * does, the later statements simply remove nothing.
  *
@@ -527,6 +527,9 @@ export async function deleteUser(userId: string): Promise<boolean> {
     db.prepare('DELETE FROM connections WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM handle_history WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM agent_summaries WHERE user_id = ?1').bind(userId),
+    db
+      .prepare('DELETE FROM agent_activity_days WHERE user_id = ?1')
+      .bind(userId),
     db.prepare('DELETE FROM users WHERE id = ?1').bind(userId),
   ]);
 

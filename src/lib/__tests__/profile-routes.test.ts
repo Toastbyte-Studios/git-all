@@ -19,6 +19,7 @@ const store = vi.hoisted(() => ({
   connections: [] as Array<Record<string, unknown>>,
   handleHistory: [] as Array<Record<string, unknown>>,
   agentSummaries: [] as Array<Record<string, unknown>>,
+  agentActivityDays: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock('@/lib/db', () => {
@@ -56,6 +57,12 @@ vi.mock('@/lib/db', () => {
     }
     if (q.startsWith('DELETE FROM agent_summaries WHERE user_id')) {
       store.agentSummaries = store.agentSummaries.filter(
+        (r) => r.user_id !== params[0],
+      );
+      return [];
+    }
+    if (q.startsWith('DELETE FROM agent_activity_days WHERE user_id')) {
+      store.agentActivityDays = store.agentActivityDays.filter(
         (r) => r.user_id !== params[0],
       );
       return [];
@@ -113,6 +120,15 @@ function jsonRequest(url: string, method: string, body: unknown) {
 
 beforeEach(() => {
   auth.session = { userId: 'USER1' };
+  store.agentActivityDays = [
+    {
+      user_id: 'USER1',
+      source: 'claude',
+      date: '2026-12-14',
+      sessions: 2,
+      messages: 40,
+    },
+  ];
   store.agentSummaries = [
     { user_id: 'USER1', provider: 'github', agent_contributions: 3 },
   ];
@@ -206,6 +222,7 @@ describe('DELETE /api/profile', () => {
     // Erasure has to cover retired handles too, or a deleted account leaves
     // rows behind that keep reserving handles nobody owns any more.
     expect(store.handleHistory).toHaveLength(0);
+    expect(store.agentActivityDays).toHaveLength(0);
     expect(store.agentSummaries).toHaveLength(0);
   });
 
