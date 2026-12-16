@@ -223,6 +223,13 @@ export default function PrivacyPage() {
             username, the avatar URL, and when it was verified.
           </li>
           <li>
+            If you change your handle: each handle you have given up, and when.
+            We keep these so links and embeds you have already shared still lead
+            to you, and so nobody else can take an old handle and have those
+            links point to them. If you change back to an old handle, we remove
+            it from this list.
+          </li>
+          <li>
             Only if you turn on “Agent-attributed commits”: a summary of how
             many commits in your public GitHub repositories are attributed to AI
             coding agents, the count for each agent, the dates it covers, and
@@ -231,8 +238,9 @@ export default function PrivacyPage() {
         </ul>
         <p>
           Otherwise, we keep this until you delete your account. Deleting
-          removes the account record, every connected-account record, and any
-          saved summary.
+          removes the account record, every connected-account record, your old
+          handles, and any saved summary. Once that is done, your current and
+          old handles are free for someone else to claim.
         </p>
       </Section>
 
@@ -258,6 +266,13 @@ export default function PrivacyPage() {
           everyone except you. You can switch it back to private at any time;
           the change takes effect immediately on our side, though browsers and
           other caches may hold a copy of the page for up to a minute.
+        </p>
+        <p>
+          While your profile is public, links and embeds that use one of your
+          old handles redirect to your current one, so anyone who has an old
+          link can find your new handle. While your profile is private, old
+          handles return “not found” too, though a redirect from an old embed
+          link may stay cached for up to five minutes after you switch.
         </p>
       </Section>
 
@@ -594,14 +609,16 @@ export default function PrivacyPage() {
           </li>
           <li>
             Change your handle from your settings (limited to once every 7
-            days).
+            days). We keep the old one, as described under “What we store on our
+            servers”.
           </li>
           <li>Disconnect a provider without deleting your account.</li>
           <li>
-            Delete your account from your settings. This removes your profile
-            and every connected account from our database and clears your
-            session and token cookies. It cannot be undone. Signing in again
-            afterwards creates a new, empty profile.
+            Delete your account from your settings. This removes your profile,
+            every connected account, your old handles, and any saved agent
+            summary from our database and clears your session and token cookies.
+            It cannot be undone. Signing in again afterwards creates a new,
+            empty profile.
           </li>
           <li>Sign out to clear your cookies without deleting anything.</li>
         </ul>
