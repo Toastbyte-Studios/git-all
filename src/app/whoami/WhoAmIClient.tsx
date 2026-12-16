@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AgentActivityPanel } from '@/components/AgentActivityPanel';
 import { ConnectionsPanel } from '@/components/ConnectionsPanel';
 import { ContributionsView } from '@/components/ContributionsView';
 import { CopyToast } from '@/components/CopyToast';
@@ -713,9 +714,9 @@ function DeleteAccount({ handle, userId }: DeleteAccountProps) {
       {!open ? (
         <>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            Removes your profile, your handle, and every connected account from
-            GitAll. Your contributions on GitHub, GitLab and Bitbucket are not
-            affected.
+            Removes your profile, your handle, every connected account, and any
+            imported agent activity from GitAll. Your contributions on GitHub,
+            GitLab and Bitbucket are not affected.
           </p>
           <button
             type="button"
@@ -962,7 +963,7 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
 
   return (
     <>
-      <main className="max-w-6xl mx-auto px-4 pt-8 pb-12">
+      <main className="w-full max-w-6xl mx-auto px-4 pt-8 pb-12">
         <div className="flex flex-col md:flex-row gap-8">
           {/* ── Left column: identity + connections ────────────── */}
           <aside className="md:w-72 shrink-0 space-y-6">
@@ -1033,6 +1034,12 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
               agentAttribution={
                 agentAttributionShared ? 'owner-shared' : 'owner'
               }
+            />
+
+            <AgentActivityPanel
+              initialActivity={session.agentActivity}
+              range={appliedDateRange}
+              userId={session.userId}
             />
           </div>
         </div>

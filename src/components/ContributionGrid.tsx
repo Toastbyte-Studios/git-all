@@ -8,13 +8,16 @@ interface ContributionGridProps {
   colorKey: string;
   /** Adds each day's agent-attributed count to its tooltip, when present. */
   showAgentCounts?: boolean;
+  /** What one count is, in the singular, for tooltips. */
+  unit?: string;
 }
 
 function formatDayTooltip(
   day: ContributionData['calendar'][number],
   showAgentCounts: boolean,
+  unit: string,
 ): string {
-  const base = `${day.count} contribution${day.count !== 1 ? 's' : ''} on ${day.date}`;
+  const base = `${day.count} ${unit}${day.count !== 1 ? 's' : ''} on ${day.date}`;
   return showAgentCounts && day.agentCount
     ? `${base} · ${day.agentCount} agent-attributed`
     : base;
@@ -45,6 +48,7 @@ const COLOR_KEY_PREFIX: Record<string, string> = {
   bitbucket: 'bb-level',
   gitea: 'gt-level',
   integrated: 'ga-level',
+  agent: 'ag-level',
 };
 
 function getLevelColor(level: number, colorKey: string): string {
@@ -56,6 +60,7 @@ export function ContributionGrid({
   data,
   colorKey,
   showAgentCounts = false,
+  unit = 'contribution',
 }: ContributionGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [tooltip, setTooltip] = useState<{
@@ -191,7 +196,7 @@ export function ContributionGrid({
                   setTooltip({
                     x: rect.left + rect.width / 2,
                     y: rect.top - 8,
-                    text: formatDayTooltip(day, showAgentCounts),
+                    text: formatDayTooltip(day, showAgentCounts, unit),
                   });
                 }}
                 onMouseLeave={() => setTooltip(null)}

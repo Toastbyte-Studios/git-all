@@ -1,0 +1,392 @@
+'use client';
+
+import { useEffect, useId, useMemo, useState } from 'react';
+import { ContributionGrid } from '@/components/ContributionGrid';
+import {
+  AGENT_ACTIVITY_LABELS,
+  agentActivityCalendar,
+  parseAgentActivityText,
+  summarizeAgentActivity,
+} from '@/lib/agent-activity';
+import type { AgentActivity, AgentActivityDay } from '@/lib/types';
+
+const ENDPOINT = '/api/profile/agent-activity';
+
+/** `/whoami?import=agent-activity` opens the import box. */
+const IMPORT_PARAM = 'import';
+const IMPORT_VALUE = 'agent-activity';
+
+interface DateRange {
+  from: string;
+  to: string;
+}
+
+interface AgentActivityPanelProps {
+  initialActivity: AgentActivity[];
+  /** The period selected on the page. */
+  range: DateRange;
+  userId: string | null;
+}
+
+const plural = (count: number, noun: string) =>
+  `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`;
+
+const formatDate = (date: string) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+const buttonStyle = {
+  background: 'var(--bg)',
+  border: '1px solid var(--border)',
+  color: 'var(--text-secondary)',
+};
+const buttonClass =
+  'text-xs px-3 py-1 rounded transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+
+async function errorMessage(response: Response): Promise<string> {
+  const data = (await response.json().catch(() => null)) as {
+    error?: string;
+  } | null;
+  if (data?.error === 'unauthenticated') {
+    return 'You’re no longer signed in. Sign in and try again.';
+  }
+  return data?.error === 'db_unavailable'
+    ? 'Profile database is unavailable. Run cf:preview or wrangler dev to use D1.'
+    : 'Something went wrong. Please try again.';
+}
+
+/**
+ * The owner's own Claude Code and Codex activity, and the box for importing
+ * it. Kept apart from the commit heatmaps because it is self-reported and
+ * counts prompts, not commits.
+ *
+ * Renders nothing for people who have no activity and didn't follow an import
+ * link, since there is nothing they could do with it.
+ */
+export function AgentActivityPanel({
+  initialActivity,
+  range,
+  userId,
+}: AgentActivityPanelProps) {
+  const [activity, setActivity] = useState(initialActivity);
+  const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get(IMPORT_PARAM) === IMPORT_VALUE) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- post-hydration URL read
+      setImporting(true);
+    }
+  }, []);
+
+  const closeImport = () => {
+    setImporting(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete(IMPORT_PARAM);
+    window.history.replaceState(null, '', url);
+  };
+
+  if (!userId || (activity.length === 0 && !importing)) return null;
+
+  return (
+    <section className="mt-10 space-y-4" aria-labelledby="agent-activity">
+      <div>
+        <h2
+          id="agent-activity"
+          className="text-sm font-semibold"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          Agent activity
+        </h2>
+        <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+          Self-reported: prompts you typed, counted from files on your own
+          computer. Only you can see it.
+        </p>
+      </div>
+
+      {activity.map(({ source, days }) => (
+        <ActivityGrid
+          key={source}
+          label={AGENT_ACTIVITY_LABELS[source]}
+          days={days}
+          range={range}
+        />
+      ))}
+
+      {importing ? (
+        <ImportBox
+          onCancel={closeImport}
+          onSaved={(saved) => {
+            setActivity(saved);
+            closeImport();
+          }}
+        />
+      ) : (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setImporting(true)}
+            className={buttonClass}
+            style={buttonStyle}
+          >
+            Import more
+          </button>
+          <RemoveButton onRemoved={() => setActivity([])} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ActivityGrid({
+  label,
+  days,
+  range,
+}: {
+  label: string;
+  days: AgentActivityDay[];
+  range: DateRange;
+}) {
+  const { from, to } = range;
+  const { data, summary } = useMemo(() => {
+    const summary = summarizeAgentActivity(
+      days.filter(({ date }) => date >= from && date <= to),
+    );
+    return {
+      summary,
+      data: {
+        platform: 'agent',
+        username: label,
+        totalContributions: summary?.prompts ?? 0,
+        dateRange: { from, to },
+        calendar: agentActivityCalendar(days, { from, to }),
+      },
+    };
+  }, [days, from, to, label]);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h3
+          className="text-sm font-medium"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          {label}
+        </h3>
+        <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+          {summary
+            ? `${plural(summary.prompts, 'prompt')} on ${plural(summary.activeDays, 'day')} in this period`
+            : 'No prompts in this period'}
+        </p>
+      </div>
+      <ContributionGrid data={data} colorKey="agent" unit="prompt" />
+    </div>
+  );
+}
+
+function ImportBox({
+  onCancel,
+  onSaved,
+}: {
+  onCancel: () => void;
+  onSaved: (activity: AgentActivity[]) => void;
+}) {
+  const id = useId();
+  const [text, setText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const preview = useMemo(() => parseAgentActivityText(text), [text]);
+  const error =
+    saveError ??
+    (text.trim() && !preview
+      ? 'That text isn’t complete. Copy it again and paste all of it.'
+      : null);
+
+  const handleSave = async () => {
+    if (!preview) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const response = await fetch(ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activity: preview }),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as { activity: AgentActivity[] };
+        onSaved(data.activity);
+        return;
+      }
+      setSaveError(await errorMessage(response));
+    } catch {
+      setSaveError('Network error. Please try again.');
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div
+      className="rounded-lg p-3 space-y-3"
+      style={{
+        background: 'var(--bg-surface)',
+        border: '1px solid var(--border)',
+      }}
+    >
+      <label
+        htmlFor={id}
+        className="block text-xs font-semibold"
+        style={{ color: 'var(--text-primary)' }}
+      >
+        Paste your copied activity
+      </label>
+      <textarea
+        id={id}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          setSaveError(null);
+        }}
+        rows={4}
+        spellCheck={false}
+        className="w-full text-xs rounded px-2 py-1 font-mono"
+        style={{
+          background: 'var(--bg)',
+          border: '1px solid var(--border)',
+          color: 'var(--text-primary)',
+        }}
+      />
+
+      {preview && (
+        <div
+          className="text-xs space-y-1"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <ul className="space-y-1">
+            {preview.map(({ source, days }) => {
+              const summary = summarizeAgentActivity(days);
+              return (
+                summary && (
+                  <li key={source} style={{ color: 'var(--text-primary)' }}>
+                    {`${AGENT_ACTIVITY_LABELS[source]}: ${plural(summary.prompts, 'prompt')} on ${plural(summary.activeDays, 'day')}, ${formatDate(summary.from)} to ${formatDate(summary.to)}`}
+                  </li>
+                )
+              );
+            })}
+          </ul>
+          <p>
+            Saving adds these dates and counts to your account. For days you’ve
+            already saved, the higher number is kept.
+          </p>
+        </div>
+      )}
+
+      {error && (
+        <p
+          role="alert"
+          className="text-xs"
+          style={{ color: 'var(--error, #f85149)' }}
+        >
+          {error}
+        </p>
+      )}
+
+      <div className="flex gap-2">
+        {preview && (
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className={`${buttonClass} font-semibold`}
+            style={{ background: 'var(--accent)', color: '#0d1117' }}
+          >
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className={buttonClass}
+          style={buttonStyle}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function RemoveButton({ onRemoved }: { onRemoved: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleRemove = async () => {
+    setRemoving(true);
+    setError(null);
+    try {
+      const response = await fetch(ENDPOINT, { method: 'DELETE' });
+      if (response.ok) {
+        onRemoved();
+        return;
+      }
+      setError(await errorMessage(response));
+    } catch {
+      setError('Network error. Please try again.');
+    }
+    setRemoving(false);
+  };
+
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        onClick={() => setConfirming(true)}
+        className={buttonClass}
+        style={buttonStyle}
+      >
+        Remove
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+        Remove all imported activity? Older days may no longer be on your
+        computer to import again.
+      </p>
+      <button
+        type="button"
+        onClick={handleRemove}
+        disabled={removing}
+        className={`${buttonClass} font-semibold`}
+        style={{ background: 'var(--error, #f85149)', color: '#0d1117' }}
+      >
+        {removing ? 'Removing…' : 'Remove all'}
+      </button>
+      <button
+        type="button"
+        onClick={() => setConfirming(false)}
+        disabled={removing}
+        className={buttonClass}
+        style={buttonStyle}
+      >
+        Keep
+      </button>
+      {error && (
+        <p
+          role="alert"
+          className="text-xs"
+          style={{ color: 'var(--error, #f85149)' }}
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

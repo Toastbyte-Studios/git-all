@@ -1,8 +1,13 @@
 import { redirect } from 'next/navigation';
+import { getAgentActivity } from '@/lib/agent-activity-store';
 import { getAuthSession } from '@/lib/auth-session';
 import { getAvailableOAuthProviders } from '@/lib/oauth-providers';
 import { getProfileSummaryByUserId } from '@/lib/profiles';
-import type { Connection, ConnectionProvider } from '@/lib/types';
+import type {
+  AgentActivity,
+  Connection,
+  ConnectionProvider,
+} from '@/lib/types';
 import { WhoAmIClient } from './WhoAmIClient';
 
 /** Serialised session data sent to the client component (access tokens excluded). */
@@ -24,6 +29,8 @@ export interface ClientSession {
   isPublic: boolean;
   /** Whether visitors see agent-attributed commits. Defaults to false. */
   showAgentAttribution: boolean;
+  /** Imported Claude Code and Codex activity. Only ever sent to its owner. */
+  agentActivity: AgentActivity[];
   /** D1 user id, used to authorise handle changes. */
   userId: string | null;
 }
@@ -77,6 +84,16 @@ export default async function WhoAmIPage() {
     // DB unavailable in plain next dev — handle stays null, isPublic stays false
   }
 
+  // Loaded separately so a problem here can't hide the profile settings.
+  let agentActivity: AgentActivity[] = [];
+  try {
+    if (session.userId) {
+      agentActivity = await getAgentActivity(session.userId);
+    }
+  } catch {
+    // DB unavailable; the page works without it.
+  }
+
   const clientSession: ClientSession = {
     primary: session.primary,
     connections: sanitizedConnections,
@@ -84,6 +101,7 @@ export default async function WhoAmIPage() {
     handle,
     isPublic,
     showAgentAttribution,
+    agentActivity,
     userId: session.userId ?? null,
   };
 

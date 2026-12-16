@@ -81,11 +81,13 @@ Display is gated in the UI, not the API: `ContributionsView` shows agent data on
 
 ### Agent activity import
 
-Separate from attribution above: self-reported prompts and sessions per day, never added to commit totals. `cli/src/collect.ts` counts them from the session files Claude Code and Codex keep on the owner's machine, and only dates and counts leave it. The code is bundled into an npm command later, so `cli/` may only import types from `src/`.
+Separate from attribution above: self-reported prompts and sessions per day, never added to commit totals. `cli/src/collect.ts` counts them from the session files Claude Code and Codex keep on the owner's machine, and only dates and counts leave it. The code is bundled into an npm command later, so its code may only import types from `src/` (tests may import more).
 
 Both file formats are undocumented and change between versions. Count prompts a person typed, not replies, tool results or subagents, and check any change against real files: guesses about both formats have been wrong before.
 
-Storage is `agent_activity_days` (migration 0007). Nothing writes to it yet.
+The counts reach the site by clipboard: `cli/src/format.ts` writes plain text, the owner pastes it into `AgentActivityPanel` on `/whoami?import=agent-activity`, and `src/lib/agent-activity.ts` validates it there and again in `/api/profile/agent-activity`. Don't put the counts in a link, even after `#`: Cloudflare Zaraz sends the full page address on load, before consent.
+
+`src/lib/agent-activity-store.ts` saves to `agent_activity_days` (migration 0007), keeping the higher count for a day that is already saved. Only the owner sees it. `users.show_agent_activity` exists for sharing it later, but nothing reads it yet.
 
 ### Two-mode UI
 

@@ -8,6 +8,9 @@ import type React from 'react';
 //   src/lib/auth-session.ts          cookie names, contents, lifetimes
 //   src/lib/auth-cookies.ts          what sign-out / deletion clears
 //   src/lib/profiles.ts              what D1 stores; the public projection
+//   src/lib/agent-activity-store.ts  what an agent activity import stores
+//   cli/src/                         what is counted on the person's computer,
+//                                    and that only dates and counts leave it
 //   src/lib/analytics-server.ts      the GA4 client_id derivation; the
 //                                    server-side consent gate
 //   src/lib/analytics-client.ts      the Zaraz / server-fallback split; the
@@ -74,7 +77,7 @@ export const metadata: Metadata = {
 // changed from legitimate interests to consent. That is a material change, not
 // a wording fix, so the effective date moves rather than only the update date.
 const EFFECTIVE_DATE = 'September 1, 2026';
-const LAST_UPDATED = 'December 15, 2026';
+const LAST_UPDATED = 'December 16, 2026';
 const GA4_EVENT_RETENTION = '2 months';
 const GA4_USER_RETENTION = '14 months';
 
@@ -235,12 +238,21 @@ export default function PrivacyPage() {
             coding agents, the count for each agent, the dates it covers, and
             when it was calculated. Turning the setting off deletes it.
           </li>
+          <li>
+            Only if you import it: your Claude Code and Codex activity. For each
+            day, that is the number of prompts you typed and the number of
+            sessions you typed them in. They are counted on your own computer,
+            and you see them before you save. We never receive your prompts, the
+            agent’s replies, or the names of your files or projects. You can
+            remove this at any time from your settings.
+          </li>
         </ul>
         <p>
           Otherwise, we keep this until you delete your account. Deleting
           removes the account record, every connected-account record, your old
-          handles, and any saved summary. Once that is done, your current and
-          old handles are free for someone else to claim.
+          handles, any saved summary, and any imported agent activity. Once that
+          is done, your current and old handles are free for someone else to
+          claim.
         </p>
       </Section>
 
@@ -258,8 +270,9 @@ export default function PrivacyPage() {
           profile shows your handle, your display name, and the username and
           avatar for each connected account. If you turn on “Agent-attributed
           commits”, it also shows how many of your commits are attributed to AI
-          coding agents. It does not show your GitAll user ID or your provider
-          account IDs.
+          coding agents. It does not show your GitAll user ID, your provider
+          account IDs, or any agent activity you have imported, which only you
+          can see.
         </p>
         <p>
           While your profile is private, that URL returns “not found” to
@@ -613,12 +626,13 @@ export default function PrivacyPage() {
             servers”.
           </li>
           <li>Disconnect a provider without deleting your account.</li>
+          <li>Remove imported agent activity without deleting your account.</li>
           <li>
             Delete your account from your settings. This removes your profile,
-            every connected account, your old handles, and any saved agent
-            summary from our database and clears your session and token cookies.
-            It cannot be undone. Signing in again afterwards creates a new,
-            empty profile.
+            every connected account, your old handles, any saved agent summary,
+            and any imported agent activity from our database and clears your
+            session and token cookies. It cannot be undone. Signing in again
+            afterwards creates a new, empty profile.
           </li>
           <li>Sign out to clear your cookies without deleting anything.</li>
         </ul>

@@ -44,6 +44,7 @@ const SESSION: ClientSession = {
   handle: 'octocat',
   isPublic: false,
   showAgentAttribution: false,
+  agentActivity: [],
   userId: '01JZZZZZZZZZZZZZZZZZZZZZZZ',
 };
 
