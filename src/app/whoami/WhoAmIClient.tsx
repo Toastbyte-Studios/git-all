@@ -11,7 +11,9 @@ import {
   DEFAULT_CONTRIBUTION_PERIOD,
   getContributionDateRange,
   getCustomRangeError,
+  getTodayLocal,
   getTodayUtc,
+  isRangeWithinOneYear,
   normalizeCustomDateRange,
   type ContributionPeriod,
 } from '@/lib/contribution-period';
@@ -827,6 +829,8 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
   const toastDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  // UTC until hydration, so the first render matches the server's.
+  const [localToday, setLocalToday] = useState(getTodayUtc);
   const hydrated = useRef(false);
 
   // Hydrate preferences from localStorage on mount.
@@ -850,6 +854,7 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
     setPeriod(savedRange.period);
     setCustomFrom(savedRange.customFrom);
     setCustomTo(savedRange.customTo);
+    setLocalToday(getTodayLocal());
   }, []);
 
   useEffect(
@@ -880,6 +885,18 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
     }
     return getContributionDateRange(period, getTodayUtc());
   }, [period, customRange]);
+
+  // Imported activity is dated by the owner's local day, which can be ahead of
+  // UTC. Custom dates arrive on every keystroke, and the panel draws a cell per
+  // day, so a half-typed year must not reach it.
+  const activityRange = useMemo(() => {
+    if (period !== 'custom') {
+      return getContributionDateRange(period, localToday);
+    }
+    return customRange && isRangeWithinOneYear(customRange)
+      ? customRange
+      : getContributionDateRange(DEFAULT_CONTRIBUTION_PERIOD, localToday);
+  }, [period, customRange, localToday]);
 
   const rangeError =
     period === 'custom'
@@ -1038,7 +1055,7 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
 
             <AgentActivityPanel
               initialActivity={session.agentActivity}
-              range={appliedDateRange}
+              range={activityRange}
               userId={session.userId}
             />
           </div>

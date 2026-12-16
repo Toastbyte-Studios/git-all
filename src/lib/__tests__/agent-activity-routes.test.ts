@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DatabaseSync } from 'node:sqlite';
 
 // These run the real migrations and queries against SQLite, the engine D1 is
-// built on, rather than a fake that has to imitate the SQL.
+// built on, rather than a fake that has to imitate the SQL. Node 20 has no
+// built-in SQLite, so they are skipped there; CI runs them.
+const sqliteModule = await import('node:sqlite').catch(() => null);
 
 const state = vi.hoisted(() => ({
   session: null as { userId?: string } | null,
@@ -49,7 +51,8 @@ function d1(database: DatabaseSync) {
 }
 
 beforeEach(() => {
-  sqlite = new DatabaseSync(':memory:');
+  if (!sqliteModule) return;
+  sqlite = new sqliteModule.DatabaseSync(':memory:');
   for (const file of readdirSync(MIGRATIONS).sort()) {
     sqlite.exec(readFileSync(path.join(MIGRATIONS, file), 'utf8'));
   }
@@ -84,7 +87,7 @@ const claude = (...days: Array<[string, number, number]>) => ({
   ],
 });
 
-describe('POST /api/profile/agent-activity', () => {
+describe.skipIf(!sqliteModule)('POST /api/profile/agent-activity', () => {
   it('saves activity and returns everything saved', async () => {
     const response = await post(claude(['2026-12-01', 1, 2]));
 
@@ -154,7 +157,7 @@ describe('POST /api/profile/agent-activity', () => {
   });
 });
 
-describe('DELETE /api/profile/agent-activity', () => {
+describe.skipIf(!sqliteModule)('DELETE /api/profile/agent-activity', () => {
   it("removes the signed-in user's activity and nobody else's", async () => {
     await post(claude(['2026-12-01', 1, 1]));
     state.session = { userId: 'USER2' };

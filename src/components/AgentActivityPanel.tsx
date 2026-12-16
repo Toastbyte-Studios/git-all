@@ -28,11 +28,14 @@ interface AgentActivityPanelProps {
   userId: string | null;
 }
 
+// Fixed, because the server renders these too and may use another default.
+const LOCALE = 'en-US';
+
 const plural = (count: number, noun: string) =>
-  `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`;
+  `${count.toLocaleString(LOCALE)} ${noun}${count === 1 ? '' : 's'}`;
 
 const formatDate = (date: string) =>
-  new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
+  new Date(`${date}T00:00:00`).toLocaleDateString(LOCALE, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -73,6 +76,7 @@ export function AgentActivityPanel({
 }: AgentActivityPanelProps) {
   const [activity, setActivity] = useState(initialActivity);
   const [importing, setImporting] = useState(false);
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -125,16 +129,26 @@ export function AgentActivityPanel({
           }}
         />
       ) : (
+        // One at a time: an import saved during a removal could be erased.
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setImporting(true)}
-            className={buttonClass}
-            style={buttonStyle}
-          >
-            Import more
-          </button>
-          <RemoveButton onRemoved={() => setActivity([])} />
+          {!confirmingRemoval && (
+            <button
+              type="button"
+              onClick={() => setImporting(true)}
+              className={buttonClass}
+              style={buttonStyle}
+            >
+              Import more
+            </button>
+          )}
+          <RemoveButton
+            confirming={confirmingRemoval}
+            onConfirmingChange={setConfirmingRemoval}
+            onRemoved={() => {
+              setActivity([]);
+              setConfirmingRemoval(false);
+            }}
+          />
         </div>
       )}
     </section>
@@ -151,11 +165,11 @@ function ActivityGrid({
   range: DateRange;
 }) {
   const { from, to } = range;
-  const { data, summary } = useMemo(() => {
-    const summary = summarizeAgentActivity(
-      days.filter(({ date }) => date >= from && date <= to),
-    );
+  const { data, summary, shown } = useMemo(() => {
+    const shown = days.filter(({ date }) => date >= from && date <= to);
+    const summary = summarizeAgentActivity(shown);
     return {
+      shown,
       summary,
       data: {
         platform: 'agent',
@@ -183,7 +197,47 @@ function ActivityGrid({
         </p>
       </div>
       <ContributionGrid data={data} colorKey="agent" unit="prompt" />
+      {shown.length > 0 && <DayTable label={label} days={shown} />}
     </div>
+  );
+}
+
+/** The heatmap only shows numbers on hover, so this lists them as well. */
+function DayTable({
+  label,
+  days,
+}: {
+  label: string;
+  days: AgentActivityDay[];
+}) {
+  return (
+    <details className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+      <summary className="cursor-pointer w-fit">Show days</summary>
+      <div className="mt-2 max-h-64 overflow-y-auto" tabIndex={0}>
+        <table className="text-left" aria-label={`${label} by day`}>
+          <thead>
+            <tr>
+              {['Date', 'Prompts', 'Sessions'].map((heading) => (
+                <th key={heading} scope="col" className="pr-6 pb-1 font-medium">
+                  {heading}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[...days].reverse().map(({ date, sessions, messages }) => (
+              <tr key={date}>
+                <th scope="row" className="pr-6 py-0.5 font-normal">
+                  {formatDate(date)}
+                </th>
+                <td className="pr-6">{messages.toLocaleString(LOCALE)}</td>
+                <td>{sessions.toLocaleString(LOCALE)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
   );
 }
 
@@ -250,6 +304,7 @@ function ImportBox({
           setText(event.target.value);
           setSaveError(null);
         }}
+        disabled={saving}
         rows={4}
         spellCheck={false}
         className="w-full text-xs rounded px-2 py-1 font-mono"
@@ -320,8 +375,15 @@ function ImportBox({
   );
 }
 
-function RemoveButton({ onRemoved }: { onRemoved: () => void }) {
-  const [confirming, setConfirming] = useState(false);
+function RemoveButton({
+  confirming,
+  onConfirmingChange,
+  onRemoved,
+}: {
+  confirming: boolean;
+  onConfirmingChange: (confirming: boolean) => void;
+  onRemoved: () => void;
+}) {
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -345,7 +407,7 @@ function RemoveButton({ onRemoved }: { onRemoved: () => void }) {
     return (
       <button
         type="button"
-        onClick={() => setConfirming(true)}
+        onClick={() => onConfirmingChange(true)}
         className={buttonClass}
         style={buttonStyle}
       >
@@ -371,7 +433,7 @@ function RemoveButton({ onRemoved }: { onRemoved: () => void }) {
       </button>
       <button
         type="button"
-        onClick={() => setConfirming(false)}
+        onClick={() => onConfirmingChange(false)}
         disabled={removing}
         className={buttonClass}
         style={buttonStyle}

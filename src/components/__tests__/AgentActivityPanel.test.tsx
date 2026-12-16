@@ -102,6 +102,57 @@ describe('AgentActivityPanel', () => {
     );
   });
 
+  it('locks the text while it is being saved', async () => {
+    let finish: (response: Response) => void = () => {};
+    fetchMock.mockReturnValue(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderPanel();
+    paste(TEXT);
+    const box = screen.getByLabelText(/Paste/) as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(box.disabled).toBe(true);
+
+    finish(Response.json({ error: 'db_unavailable' }, { status: 503 }));
+    await waitFor(() => expect(box.disabled).toBe(false));
+  });
+
+  it('lists each day in the period for people who cannot hover', () => {
+    renderPanel(SAVED);
+
+    const table = screen.getByRole('table', { name: 'Claude Code by day' });
+    const rows = Array.from(table.querySelectorAll('tbody tr')).map((row) =>
+      Array.from(row.children).map((cell) => cell.textContent),
+    );
+    expect(rows).toEqual([
+      ['Dec 3, 2026', '3', '2'],
+      ['Dec 1, 2026', '2', '1'],
+    ]);
+  });
+
+  it('formats numbers the same on the server and in every browser', () => {
+    renderPanel([
+      {
+        source: 'codex',
+        days: [{ date: '2026-12-01', sessions: 1, messages: 1234 }],
+      },
+    ]);
+    const localized = vi.spyOn(Number.prototype, 'toLocaleString');
+    renderPanel([
+      {
+        source: 'codex',
+        days: [{ date: '2026-12-01', sessions: 1, messages: 1234 }],
+      },
+    ]);
+
+    expect(screen.getAllByText(/^1,234 prompts on 1 day/)).toHaveLength(2);
+    for (const [locale] of localized.mock.calls) expect(locale).toBe('en-US');
+    localized.mockRestore();
+  });
+
   it('says the activity is private and self-reported', () => {
     renderPanel(SAVED);
 
@@ -115,6 +166,8 @@ describe('AgentActivityPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(fetchMock).not.toHaveBeenCalled();
+    // An import started now could be erased by the removal.
+    expect(screen.queryByRole('button', { name: 'Import more' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Remove all' }));
 
     await waitFor(() => expect(container.innerHTML).toBe(''));
