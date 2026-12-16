@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { zstdCompressSync } from 'node:zlib';
+import zlib from 'node:zlib';
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { collectAgentActivity } from '../collect';
 
@@ -79,34 +79,40 @@ describe('collectAgentActivity', () => {
     });
   });
 
-  it('reads current, archived and compressed Codex sessions', async () => {
-    write('.codex/sessions/2026/08/20/a.jsonl', codexFile('a'));
-    write('.codex/archived_sessions/b.jsonl', codexFile('b'));
-    write(
-      '.codex/sessions/2026/08/20/c.jsonl.zst',
-      zstdCompressSync(Buffer.from(codexFile('c'))),
-    );
+  it.skipIf(!zlib.zstdCompressSync)(
+    'reads current, archived and compressed Codex sessions',
+    async () => {
+      write('.codex/sessions/2026/08/20/a.jsonl', codexFile('a'));
+      write('.codex/archived_sessions/b.jsonl', codexFile('b'));
+      write(
+        '.codex/sessions/2026/08/20/c.jsonl.zst',
+        zlib.zstdCompressSync(Buffer.from(codexFile('c'))),
+      );
 
-    const [, codex] = await collect();
+      const [, codex] = await collect();
 
-    expect(codex).toEqual({
-      source: 'codex',
-      days: [{ date: '2026-08-20', sessions: 3, messages: 3 }],
-      filesRead: 3,
-    });
-  });
+      expect(codex).toEqual({
+        source: 'codex',
+        days: [{ date: '2026-08-20', sessions: 3, messages: 3 }],
+        filesRead: 3,
+      });
+    },
+  );
 
-  it('reads a session once when plain and compressed copies both exist', async () => {
-    write('.codex/sessions/a.jsonl', codexFile('a'));
-    write(
-      '.codex/sessions/a.jsonl.zst',
-      zstdCompressSync(Buffer.from(codexFile('a'))),
-    );
+  it.skipIf(!zlib.zstdCompressSync)(
+    'reads a session once when plain and compressed copies both exist',
+    async () => {
+      write('.codex/sessions/a.jsonl', codexFile('a'));
+      write(
+        '.codex/sessions/a.jsonl.zst',
+        zlib.zstdCompressSync(Buffer.from(codexFile('a'))),
+      );
 
-    const [, codex] = await collect();
+      const [, codex] = await collect();
 
-    expect(codex.filesRead).toBe(1);
-  });
+      expect(codex.filesRead).toBe(1);
+    },
+  );
 
   it('counts a Codex prompt copied into a fork once', async () => {
     write('.codex/sessions/a.jsonl', codexFile('a', turnId(1)));
@@ -117,6 +123,36 @@ describe('collectAgentActivity', () => {
     expect(codex.days).toEqual([
       { date: '2026-08-20', sessions: 1, messages: 1 },
     ]);
+  });
+
+  it('credits a copied prompt to the original, even once archived', async () => {
+    const copied = codexFile('b', turnId(1));
+    const added = codexFile('b', turnId(2)).split('\n')[1];
+    write(
+      '.codex/archived_sessions/rollout-2026-08-20T09.jsonl',
+      codexFile('a', turnId(1)),
+    );
+    write('.codex/sessions/rollout-2026-08-20T10.jsonl', `${copied}\n${added}`);
+
+    const [, codex] = await collect();
+
+    expect(codex.days).toEqual([
+      { date: '2026-08-20', sessions: 2, messages: 2 },
+    ]);
+  });
+
+  it('explains itself when Node is too old for compressed sessions', async () => {
+    write('.codex/sessions/a.jsonl', codexFile('a'));
+    const { zstdDecompress } = zlib;
+    Object.assign(zlib, { zstdDecompress: undefined });
+    try {
+      await expect(collect()).resolves.toHaveLength(2);
+
+      write('.codex/sessions/b.jsonl.zst', 'anything');
+      await expect(collect()).rejects.toThrow('Node 22.15');
+    } finally {
+      Object.assign(zlib, { zstdDecompress });
+    }
   });
 
   it('rejects when a session file is damaged', async () => {

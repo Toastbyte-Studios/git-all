@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { zstdDecompress } from 'node:zlib';
+import zlib from 'node:zlib';
 import { claudePrompts } from './claude';
 import { codexPrompts } from './codex';
 import { countByDay, type Prompt } from './day-counts';
@@ -9,7 +9,6 @@ import { isRecord, type JsonRecord } from './json';
 import type { AgentActivity } from '../../src/lib/types';
 
 const COMPRESSED = '.zst';
-const decompress = promisify(zstdDecompress);
 
 export interface CollectedActivity extends AgentActivity {
   /**
@@ -48,7 +47,11 @@ export async function collectAgentActivity({
     folders: string[],
     findPrompts: PromptFinder,
   ): Promise<CollectedActivity> => {
-    const files = (await Promise.all(folders.map(sessionFiles))).flat();
+    // Codex file names start with a timestamp, so sorting by name across
+    // folders reads an original session before any fork that copied it.
+    const files = (await Promise.all(folders.map(sessionFiles)))
+      .flat()
+      .sort((a, b) => (path.basename(a) < path.basename(b) ? -1 : 1));
     const prompts: Prompt[] = [];
     // One at a time: transcripts can be large.
     for (const file of files) {
@@ -94,7 +97,6 @@ async function sessionFiles(folder: string): Promise<string[]> {
 
   return [...plain, ...compressed]
     .filter((name) => !name.split(path.sep).includes('subagents'))
-    .sort()
     .map((name) => path.join(folder, name));
 }
 
@@ -113,4 +115,13 @@ async function readRecords(file: string): Promise<JsonRecord[]> {
     }
   }
   return records;
+}
+
+function decompress(data: Buffer): Promise<Buffer> {
+  // Looked up here, not imported by name: older Node versions don't have it,
+  // and a missing named import would stop this file from loading at all.
+  if (!zlib.zstdDecompress) {
+    throw new Error('Reading compressed sessions needs Node 22.15 or later.');
+  }
+  return promisify(zlib.zstdDecompress)(data);
 }
