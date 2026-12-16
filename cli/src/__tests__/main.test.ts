@@ -103,6 +103,8 @@ describe('main', () => {
 
     expect(out).toContain('gitall-activity v1\nclaude 2026-01-02 1 1\n');
     expect(out).toContain(IMPORT_URL);
+    // Signing in drops the part of the address that opens the paste box.
+    expect(out).toContain('asks you to sign in');
     expect(deps.open).not.toHaveBeenCalled();
   });
 

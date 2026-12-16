@@ -107,19 +107,18 @@ export async function main(deps: MainDeps): Promise<number> {
     return 0;
   }
 
-  if (!(await deps.copy(text))) {
+  if (await deps.copy(text)) {
+    write(
+      (await deps.open(IMPORT_URL))
+        ? `Copied. Paste it into the box on the page that just opened, or at:\n${IMPORT_URL}\n`
+        : `Copied. Paste it into the box at:\n${IMPORT_URL}\n`,
+    );
+  } else {
     write(
       `Couldn’t reach the clipboard. Copy everything between the lines:\n\n` +
-        `---\n${text}---\n\nThen paste it at ${IMPORT_URL}\n`,
+        `---\n${text}---\n\nThen paste it into the box at:\n${IMPORT_URL}\n`,
     );
-    return 0;
   }
-  const opened = await deps.open(IMPORT_URL);
-  write(
-    opened
-      ? `Copied. Paste it into the box on the page that just opened, or at:\n${IMPORT_URL}\n`
-      : `Copied. Paste it into the box at:\n${IMPORT_URL}\n`,
-  );
   write('If GitAll asks you to sign in, open that address again afterwards.\n');
   return 0;
 }
