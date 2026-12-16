@@ -60,12 +60,14 @@ export interface ContributionData {
  * deliberately not a {@link Platform}, so it stays out of commit lookups and
  * the integrated commit graph.
  */
-export type AgentActivitySource = Extract<AgentId, 'claude'>;
+export type AgentActivitySource = Extract<AgentId, 'claude' | 'codex'>;
 
 export interface AgentActivityDay {
-  /** `YYYY-MM-DD`, exactly as the agent's own file reports it. */
+  /** `YYYY-MM-DD` in the owner's local time zone. */
   date: string;
+  /** Sessions with at least one prompt that day. */
   sessions: number;
+  /** Prompts the owner typed. Agent replies are not counted. */
   messages: number;
 }
 
