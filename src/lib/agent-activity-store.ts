@@ -9,26 +9,47 @@ interface AgentActivityRow {
   messages: number;
 }
 
+const SELECT_ACTIVITY = `SELECT source, date, sessions, messages FROM agent_activity_days
+       WHERE user_id = ?1 ORDER BY source, date`;
+
+function toActivity(rows: AgentActivityRow[]): AgentActivity[] {
+  const activity = new Map<AgentActivitySource, AgentActivity>();
+  for (const { source, date, sessions, messages } of rows) {
+    if (!Object.hasOwn(AGENT_ACTIVITY_LABELS, source)) continue;
+    const known = source as AgentActivitySource;
+    const entry = activity.get(known) ?? { source: known, days: [] };
+    entry.days.push({ date, sessions, messages });
+    activity.set(known, entry);
+  }
+  return [...activity.values()];
+}
+
+export type SaveAgentActivityResult =
+  /** `activity` is everything saved for the user, not only this import. */
+  | { ok: true; activity: AgentActivity[] }
+  | { ok: false; reason: 'no_account' | 'no_db' };
+
 /**
  * Saves imported activity. Days already saved keep the higher of each count,
  * so importing again never double-counts and never loses days that have since
  * been deleted from the owner's machine.
  *
  * Nothing is saved for a user that no longer exists: a session cookie can
- * outlive the account, and D1 doesn't reliably enforce the foreign key.
+ * outlive the account, and D1 doesn't reliably enforce the foreign key. The
+ * account check and the result are read in the same transaction, so a removal
+ * in another tab can't be mistaken for a deleted account.
  *
- * Expects activity that has been through `parseAgentActivity`. Returns `false`
- * when the DB is unavailable.
+ * Expects activity that has been through `parseAgentActivity`.
  */
 export async function saveAgentActivity(
   userId: string,
   activity: AgentActivity[],
-): Promise<boolean> {
+): Promise<SaveAgentActivityResult> {
   const db = getDb();
-  if (!db) return false;
+  if (!db) return { ok: false, reason: 'no_db' };
 
-  await db.batch(
-    activity.map(({ source, days }) =>
+  const results = await db.batch([
+    ...activity.map(({ source, days }) =>
       db
         .prepare(
           `INSERT INTO agent_activity_days (user_id, source, date, sessions, messages)
@@ -45,8 +66,16 @@ export async function saveAgentActivity(
         )
         .bind(userId, source, JSON.stringify(days)),
     ),
-  );
-  return true;
+    db.prepare('SELECT id FROM users WHERE id = ?1').bind(userId),
+    db.prepare(SELECT_ACTIVITY).bind(userId),
+  ]);
+
+  const [account, saved] = results.slice(-2);
+  if (account.results.length === 0) return { ok: false, reason: 'no_account' };
+  return {
+    ok: true,
+    activity: toActivity(saved.results as unknown as AgentActivityRow[]),
+  };
 }
 
 /**
@@ -60,22 +89,10 @@ export async function getAgentActivity(
   if (!db) return [];
 
   const { results } = await db
-    .prepare(
-      `SELECT source, date, sessions, messages FROM agent_activity_days
-       WHERE user_id = ?1 ORDER BY source, date`,
-    )
+    .prepare(SELECT_ACTIVITY)
     .bind(userId)
     .all<AgentActivityRow>();
-
-  const activity = new Map<AgentActivitySource, AgentActivity>();
-  for (const { source, date, sessions, messages } of results) {
-    if (!Object.hasOwn(AGENT_ACTIVITY_LABELS, source)) continue;
-    const known = source as AgentActivitySource;
-    const entry = activity.get(known) ?? { source: known, days: [] };
-    entry.days.push({ date, sessions, messages });
-    activity.set(known, entry);
-  }
-  return [...activity.values()];
+  return toActivity(results);
 }
 
 /** Deletes all of a user's imported activity. `false` if the DB is unavailable. */

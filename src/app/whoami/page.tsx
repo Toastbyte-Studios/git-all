@@ -29,8 +29,11 @@ export interface ClientSession {
   isPublic: boolean;
   /** Whether visitors see agent-attributed commits. Defaults to false. */
   showAgentAttribution: boolean;
-  /** Imported Claude Code and Codex activity. Only ever sent to its owner. */
-  agentActivity: AgentActivity[];
+  /**
+   * Imported Claude Code and Codex activity, or null if it couldn't be loaded.
+   * Only ever sent to its owner.
+   */
+  agentActivity: AgentActivity[] | null;
   /** D1 user id, used to authorise handle changes. */
   userId: string | null;
 }
@@ -85,13 +88,14 @@ export default async function WhoAmIPage() {
   }
 
   // Loaded separately so a problem here can't hide the profile settings.
-  let agentActivity: AgentActivity[] = [];
+  let agentActivity: AgentActivity[] | null = [];
   try {
     if (session.userId) {
       agentActivity = await getAgentActivity(session.userId);
     }
   } catch {
-    // DB unavailable; the page works without it.
+    // Not the same as having none: the panel says it couldn't be loaded.
+    agentActivity = null;
   }
 
   const clientSession: ClientSession = {

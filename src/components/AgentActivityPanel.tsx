@@ -22,7 +22,8 @@ interface DateRange {
 }
 
 interface AgentActivityPanelProps {
-  initialActivity: AgentActivity[];
+  /** What the server has, or null if it couldn't be loaded. */
+  initialActivity: AgentActivity[] | null;
   /** The period selected on the page. */
   range: DateRange;
   userId: string | null;
@@ -75,6 +76,13 @@ export function AgentActivityPanel({
   userId,
 }: AgentActivityPanelProps) {
   const [activity, setActivity] = useState(initialActivity);
+  // A refresh of the page's data replaces what is shown, since activity may
+  // have been imported or removed in another tab.
+  const [loadedActivity, setLoadedActivity] = useState(initialActivity);
+  if (initialActivity !== loadedActivity) {
+    setLoadedActivity(initialActivity);
+    setActivity(initialActivity);
+  }
   const [importing, setImporting] = useState(false);
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
@@ -93,7 +101,7 @@ export function AgentActivityPanel({
     window.history.replaceState(null, '', url);
   };
 
-  if (!userId || (activity.length === 0 && !importing)) return null;
+  if (!userId || (activity?.length === 0 && !importing)) return null;
 
   return (
     <section className="mt-10 space-y-4" aria-labelledby="agent-activity">
@@ -111,7 +119,17 @@ export function AgentActivityPanel({
         </p>
       </div>
 
-      {activity.map(({ source, days }) => (
+      {!activity && (
+        <p
+          role="alert"
+          className="text-xs"
+          style={{ color: 'var(--error, #f85149)' }}
+        >
+          Your saved activity couldn’t be loaded. Reload the page to try again.
+        </p>
+      )}
+
+      {activity?.map(({ source, days }) => (
         <ActivityGrid
           key={source}
           label={AGENT_ACTIVITY_LABELS[source]}
@@ -120,7 +138,7 @@ export function AgentActivityPanel({
         />
       ))}
 
-      {importing ? (
+      {importing && (
         <ImportBox
           onCancel={closeImport}
           onSaved={(saved) => {
@@ -128,7 +146,9 @@ export function AgentActivityPanel({
             closeImport();
           }}
         />
-      ) : (
+      )}
+
+      {activity && !importing && (
         // One at a time: an import saved during a removal could be erased.
         <div className="flex gap-2">
           {!confirmingRemoval && (
@@ -356,7 +376,10 @@ function ImportBox({
             onClick={handleSave}
             disabled={saving}
             className={`${buttonClass} font-semibold`}
-            style={{ background: 'var(--accent)', color: '#0d1117' }}
+            style={{
+              background: 'var(--accent)',
+              color: 'var(--on-accent)',
+            }}
           >
             {saving ? 'Saving…' : 'Save'}
           </button>
@@ -427,7 +450,10 @@ function RemoveButton({
         onClick={handleRemove}
         disabled={removing}
         className={`${buttonClass} font-semibold`}
-        style={{ background: 'var(--error, #f85149)', color: '#0d1117' }}
+        style={{
+          background: 'var(--error, #f85149)',
+          color: 'var(--on-accent)',
+        }}
       >
         {removing ? 'Removing…' : 'Remove all'}
       </button>

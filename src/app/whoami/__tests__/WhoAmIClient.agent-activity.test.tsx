@@ -80,6 +80,17 @@ describe('WhoAmIClient agent activity range', () => {
     expect(seen.range).toEqual({ from: '2025-12-18', to: '2026-12-17' });
   });
 
+  it('moves on to the new day when the owner comes back to the page', () => {
+    setLocalDate(2026, 12, 16);
+    render(<WhoAmIClient session={SESSION} />);
+    setLocalDate(2026, 12, 17);
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    expect(seen.range?.to).toBe('2026-12-17');
+  });
+
   it('uses a valid custom range as entered', () => {
     render(<WhoAmIClient session={SESSION} />);
     chooseCustomRange('2026-01-01', '2026-02-01');

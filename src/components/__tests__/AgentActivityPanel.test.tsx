@@ -20,7 +20,7 @@ const TEXT =
 
 const fetchMock = vi.fn();
 
-function renderPanel(initialActivity: AgentActivity[] = []) {
+function renderPanel(initialActivity: AgentActivity[] | null = []) {
   return render(
     <AgentActivityPanel
       initialActivity={initialActivity}
@@ -151,6 +151,32 @@ describe('AgentActivityPanel', () => {
     expect(screen.getAllByText(/^1,234 prompts on 1 day/)).toHaveLength(2);
     for (const [locale] of localized.mock.calls) expect(locale).toBe('en-US');
     localized.mockRestore();
+  });
+
+  it('says when saved activity could not be loaded', () => {
+    window.history.replaceState(null, '', '/whoami');
+    renderPanel(null);
+
+    expect(screen.getByRole('alert').textContent).toMatch(/couldn’t be loaded/);
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  });
+
+  it('shows activity the server sends after a refresh', () => {
+    window.history.replaceState(null, '', '/whoami');
+    const { container, rerender } = renderPanel(SAVED);
+    const refreshWith = (activity: AgentActivity[]) =>
+      rerender(
+        <AgentActivityPanel
+          initialActivity={activity}
+          range={RANGE}
+          userId="USER1"
+        />,
+      );
+
+    refreshWith([{ source: 'codex', days: SAVED[0].days }]);
+    expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();
+    refreshWith([]);
+    expect(container.innerHTML).toBe('');
   });
 
   it('says the activity is private and self-reported', () => {

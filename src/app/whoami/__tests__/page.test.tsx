@@ -134,7 +134,7 @@ describe('WhoAmIPage auth gate', () => {
     expect(element!.props.session.agentActivity).toEqual(activity);
   });
 
-  it('still loads when agent activity cannot be read', async () => {
+  it('loads, and says so, when agent activity cannot be read', async () => {
     vi.mocked(getAuthSession).mockResolvedValue({
       ...SAMPLE_SESSION,
       userId: 'USER1',
@@ -145,6 +145,6 @@ describe('WhoAmIPage auth gate', () => {
       props: { session: ClientSession };
     } | null;
 
-    expect(element!.props.session.agentActivity).toEqual([]);
+    expect(element!.props.session.agentActivity).toBeNull();
   });
 });

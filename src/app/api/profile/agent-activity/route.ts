@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { parseAgentActivity } from '@/lib/agent-activity';
 import {
   deleteAgentActivity,
-  getAgentActivity,
   saveAgentActivity,
 } from '@/lib/agent-activity-store';
 import { getAuthSession } from '@/lib/auth-session';
@@ -42,16 +41,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'invalid_body' }, { status: 400 });
   }
 
-  if (!(await saveAgentActivity(session.userId, activity))) {
-    return NextResponse.json({ error: 'db_unavailable' }, { status: 503 });
+  const saved = await saveAgentActivity(session.userId, activity);
+  if (!saved.ok) {
+    return saved.reason === 'no_account'
+      ? NextResponse.json({ error: 'unauthenticated' }, { status: 401 })
+      : NextResponse.json({ error: 'db_unavailable' }, { status: 503 });
   }
-
-  const saved = await getAgentActivity(session.userId);
-  if (saved.length === 0) {
-    // Valid activity was refused, so the account behind this session is gone.
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
-  }
-  return NextResponse.json({ ok: true, activity: saved });
+  return NextResponse.json({ ok: true, activity: saved.activity });
 }
 
 /**

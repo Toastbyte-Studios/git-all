@@ -857,6 +857,19 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
     setLocalToday(getTodayLocal());
   }, []);
 
+  // The page can stay open past midnight. Importing means coming back from a
+  // terminal, so catching up on focus is enough.
+  useEffect(() => {
+    const updateToday = () => {
+      const today = getTodayLocal();
+      setLocalToday((current) =>
+        current.getTime() === today.getTime() ? current : today,
+      );
+    };
+    window.addEventListener('focus', updateToday);
+    return () => window.removeEventListener('focus', updateToday);
+  }, []);
+
   useEffect(
     () => () => {
       if (toastDismissTimerRef.current) {
@@ -1054,6 +1067,7 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
             />
 
             <AgentActivityPanel
+              key={session.userId}
               initialActivity={session.agentActivity}
               range={activityRange}
               userId={session.userId}

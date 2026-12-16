@@ -130,6 +130,20 @@ describe.skipIf(!sqliteModule)('POST /api/profile/agent-activity', () => {
     ).toEqual([{ show_agent_activity: 0 }, { show_agent_activity: 0 }]);
   });
 
+  it('succeeds when everything is removed in another tab right after', async () => {
+    const db = d1(sqlite);
+    state.db = {
+      ...db,
+      batch: async (statements: Parameters<typeof db.batch>[0]) => {
+        const results = await db.batch(statements);
+        sqlite.exec('DELETE FROM agent_activity_days');
+        return results;
+      },
+    };
+
+    expect((await post(claude(['2026-12-01', 1, 1]))).status).toBe(200);
+  });
+
   it('stores nothing for an account that has been deleted', async () => {
     sqlite.exec("DELETE FROM users WHERE id = 'USER1'");
 
