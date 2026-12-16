@@ -12,7 +12,7 @@ npm run test:watch     # Run tests in watch mode
 npm run test:coverage  # Run tests with coverage (src/lib/**/*.ts only)
 npm run lint           # ESLint check (ESLint CLI, flat config in eslint.config.mjs)
 npm run lint:fix       # ESLint auto-fix
-npm run format         # Prettier write (src/**/*.{ts,tsx,css})
+npm run format         # Prettier write ({src,cli}/**/*.{ts,tsx,css})
 npm run format:check   # Prettier check
 npm run cleanup        # format + lint + test (run before PRs)
 
@@ -78,6 +78,14 @@ The GitHub route maintains an **in-memory per-instance TTL cache** (15 min TTL, 
 - **GitHub** runs `src/lib/github-agent-commits.ts` only on the signed-in owner's own lookup with their OAuth token (it reads private repos, so the result is never cached). It reads unfiltered default-branch history because `history(author:)` misses commits where the user is only a co-author.
 
 Display is gated in the UI, not the API: `ContributionsView` shows agent data only when given an `agentAttribution` audience (`owner`, `owner-shared` or `public`). Visitors get `public` only when `users.show_agent_attribution` is on. Because visitors can't compute GitHub counts, `/api/github` saves a public-repos-only summary to `agent_summaries` on the owner's default-period lookup (only while opted in; opting out deletes it), and `/u/[handle]` passes it to `ContributionsView` as `savedAgentSummaries`.
+
+### Agent activity import
+
+Separate from attribution above: self-reported prompts and sessions per day, never added to commit totals. `cli/src/collect.ts` counts them from the session files Claude Code and Codex keep on the owner's machine, and only dates and counts leave it. The code is bundled into an npm command later, so `cli/` may only import types from `src/`.
+
+Both file formats are undocumented and change between versions. Count prompts a person typed, not replies, tool results or subagents, and check any change against real files: guesses about both formats have been wrong before.
+
+Storage is `agent_activity_days` (migration 0007). Nothing writes to it yet.
 
 ### Two-mode UI
 
