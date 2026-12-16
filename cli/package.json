@@ -1,0 +1,32 @@
+{
+  "name": "gitall-sync",
+  "version": "0.1.0",
+  "description": "Count your Claude Code and Codex prompts per day and add them to your GitAll profile. Only dates and counts are shared.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "heatmap",
+    "gitall"
+  ],
+  "homepage": "https://gitall.app",
+  "bugs": "https://github.com/Toastbyte-Studios/git-all/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Toastbyte-Studios/git-all.git",
+    "directory": "cli"
+  },
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "bin": {
+    "gitall-sync": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "prepack": "node build.mjs"
+  }
+}
