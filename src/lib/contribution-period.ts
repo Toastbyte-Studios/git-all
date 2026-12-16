@@ -51,6 +51,15 @@ export function getTodayUtc() {
   );
 }
 
+/**
+ * The viewer's own calendar date, in the same form as {@link getTodayUtc}.
+ * Browser only: on the server this is the server's date, not the viewer's.
+ */
+export function getTodayLocal() {
+  const now = new Date();
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+}
+
 export function formatUtcDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }

@@ -104,6 +104,13 @@
   --ga-level-2: #0d9488;
   --ga-level-3: #2dd4bf;
   --ga-level-4: #5eead4;
+
+  /* Agent activity */
+  --ag-level-0: #21262d;
+  --ag-level-1: #4a1033;
+  --ag-level-2: #8a1c5c;
+  --ag-level-3: #db2777;
+  --ag-level-4: #f472b6;
 }
 
 /* Manual light override */
@@ -171,6 +178,13 @@
   --ga-level-2: #2dd4bf;
   --ga-level-3: #0d9488;
   --ga-level-4: #0f766e;
+
+  /* Agent activity */
+  --ag-level-0: #ebedf0;
+  --ag-level-1: #fbcfe8;
+  --ag-level-2: #f472b6;
+  --ag-level-3: #db2777;
+  --ag-level-4: #831843;
 }
 
 /* Manual dark override */
@@ -238,6 +252,13 @@
   --ga-level-2: #0d9488;
   --ga-level-3: #2dd4bf;
   --ga-level-4: #5eead4;
+
+  /* Agent activity */
+  --ag-level-0: #21262d;
+  --ag-level-1: #4a1033;
+  --ag-level-2: #8a1c5c;
+  --ag-level-3: #db2777;
+  --ag-level-4: #f472b6;
 }
 
 /* System preference: light (when no manual choice has been set) */
@@ -306,6 +327,13 @@
     --ga-level-2: #2dd4bf;
     --ga-level-3: #0d9488;
     --ga-level-4: #0f766e;
+
+    /* Agent activity */
+    --ag-level-0: #ebedf0;
+    --ag-level-1: #fbcfe8;
+    --ag-level-2: #f472b6;
+    --ag-level-3: #db2777;
+    --ag-level-4: #831843;
   }
 }
 

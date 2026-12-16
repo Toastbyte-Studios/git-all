@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getAgentActivity } from '@/lib/agent-activity-store';
 import { getAuthSession, type AuthSession } from '@/lib/auth-session';
 import WhoAmIPage, { type ClientSession } from '../page';
 
@@ -9,6 +10,10 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/auth-session', () => ({
   getAuthSession: vi.fn(),
+}));
+
+vi.mock('@/lib/agent-activity-store', () => ({
+  getAgentActivity: vi.fn(async () => []),
 }));
 
 vi.mock('@/lib/oauth-providers', () => ({
@@ -106,5 +111,40 @@ describe('WhoAmIPage auth gate', () => {
     const session = element!.props.session;
     expect(Object.keys(session.connections)).toHaveLength(2);
     expect(session.primary).toBe('gitlab');
+  });
+
+  it("passes the owner's imported agent activity", async () => {
+    const activity = [
+      {
+        source: 'claude' as const,
+        days: [{ date: '2026-12-01', sessions: 1, messages: 2 }],
+      },
+    ];
+    vi.mocked(getAuthSession).mockResolvedValue({
+      ...SAMPLE_SESSION,
+      userId: 'USER1',
+    });
+    vi.mocked(getAgentActivity).mockResolvedValue(activity);
+
+    const element = (await WhoAmIPage()) as {
+      props: { session: ClientSession };
+    } | null;
+
+    expect(getAgentActivity).toHaveBeenCalledWith('USER1');
+    expect(element!.props.session.agentActivity).toEqual(activity);
+  });
+
+  it('loads, and says so, when agent activity cannot be read', async () => {
+    vi.mocked(getAuthSession).mockResolvedValue({
+      ...SAMPLE_SESSION,
+      userId: 'USER1',
+    });
+    vi.mocked(getAgentActivity).mockRejectedValue(new Error('D1 down'));
+
+    const element = (await WhoAmIPage()) as {
+      props: { session: ClientSession };
+    } | null;
+
+    expect(element!.props.session.agentActivity).toBeNull();
   });
 });

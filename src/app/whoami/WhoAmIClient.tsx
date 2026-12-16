@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AgentActivityPanel } from '@/components/AgentActivityPanel';
 import { ConnectionsPanel } from '@/components/ConnectionsPanel';
 import { ContributionsView } from '@/components/ContributionsView';
 import { CopyToast } from '@/components/CopyToast';
@@ -10,7 +11,9 @@ import {
   DEFAULT_CONTRIBUTION_PERIOD,
   getContributionDateRange,
   getCustomRangeError,
+  getTodayLocal,
   getTodayUtc,
+  isRangeWithinOneYear,
   normalizeCustomDateRange,
   type ContributionPeriod,
 } from '@/lib/contribution-period';
@@ -713,9 +716,9 @@ function DeleteAccount({ handle, userId }: DeleteAccountProps) {
       {!open ? (
         <>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            Removes your profile, your handle, and every connected account from
-            GitAll. Your contributions on GitHub, GitLab and Bitbucket are not
-            affected.
+            Removes your profile, your handle, every connected account, and any
+            imported agent activity from GitAll. Your contributions on GitHub,
+            GitLab and Bitbucket are not affected.
           </p>
           <button
             type="button"
@@ -826,6 +829,8 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
   const toastDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  // UTC until hydration, so the first render matches the server's.
+  const [localToday, setLocalToday] = useState(getTodayUtc);
   const hydrated = useRef(false);
 
   // Hydrate preferences from localStorage on mount.
@@ -849,6 +854,20 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
     setPeriod(savedRange.period);
     setCustomFrom(savedRange.customFrom);
     setCustomTo(savedRange.customTo);
+    setLocalToday(getTodayLocal());
+  }, []);
+
+  // The page can stay open past midnight. Importing means coming back from a
+  // terminal, so catching up on focus is enough.
+  useEffect(() => {
+    const updateToday = () => {
+      const today = getTodayLocal();
+      setLocalToday((current) =>
+        current.getTime() === today.getTime() ? current : today,
+      );
+    };
+    window.addEventListener('focus', updateToday);
+    return () => window.removeEventListener('focus', updateToday);
   }, []);
 
   useEffect(
@@ -879,6 +898,18 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
     }
     return getContributionDateRange(period, getTodayUtc());
   }, [period, customRange]);
+
+  // Imported activity is dated by the owner's local day, which can be ahead of
+  // UTC. Custom dates arrive on every keystroke, and the panel draws a cell per
+  // day, so a half-typed year must not reach it.
+  const activityRange = useMemo(() => {
+    if (period !== 'custom') {
+      return getContributionDateRange(period, localToday);
+    }
+    return customRange && isRangeWithinOneYear(customRange)
+      ? customRange
+      : getContributionDateRange(DEFAULT_CONTRIBUTION_PERIOD, localToday);
+  }, [period, customRange, localToday]);
 
   const rangeError =
     period === 'custom'
@@ -962,7 +993,7 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
 
   return (
     <>
-      <main className="max-w-6xl mx-auto px-4 pt-8 pb-12">
+      <main className="w-full max-w-6xl mx-auto px-4 pt-8 pb-12">
         <div className="flex flex-col md:flex-row gap-8">
           {/* ── Left column: identity + connections ────────────── */}
           <aside className="md:w-72 shrink-0 space-y-6">
@@ -1033,6 +1064,13 @@ export function WhoAmIClient({ session }: { session: ClientSession }) {
               agentAttribution={
                 agentAttributionShared ? 'owner-shared' : 'owner'
               }
+            />
+
+            <AgentActivityPanel
+              key={session.userId}
+              initialActivity={session.agentActivity}
+              range={activityRange}
+              userId={session.userId}
             />
           </div>
         </div>
