@@ -10,6 +10,9 @@ import type { Prompt } from './day-counts';
  */
 const ATTACHED_NOTE = /^\s*<([a-z]+(?:[_-][a-z]+)+)\b[^>]*>[\s\S]*?<\/\1>/i;
 
+/** How Claude Code records a slash command, such as `/clear`. */
+const SLASH_COMMAND = /^\s*<command-(?:name|message)>/;
+
 /**
  * Finds the prompts a person typed in one Claude Code transcript.
  *
@@ -46,6 +49,10 @@ function isTypedPrompt(record: JsonRecord): boolean {
   const blocks = contentBlocks(record);
   // Tool results are recorded as `user` too.
   if (blocks.some((block) => block.type === 'tool_result')) return false;
+
+  if (blocks.some((block) => SLASH_COMMAND.test(String(block.text ?? '')))) {
+    return false;
+  }
 
   // Current versions say who wrote the record, so trust that when it's there.
   if (isRecord(record.origin) && typeof record.origin.kind === 'string') {

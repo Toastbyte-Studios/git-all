@@ -55,6 +55,10 @@ describe('claudePrompts', () => {
           '<command-args></command-args>',
       ),
     ],
+    [
+      'slash commands labelled as human',
+      user('<command-message>clear</command-message>', human),
+    ],
   ])('does not count %s', (_label, record) => {
     expect(count(record)).toBe(0);
   });
