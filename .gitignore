@@ -14,6 +14,11 @@ build
 .env.production.local
 .env.development.local
 
+# gitall-sync package, built by cli/build.mjs
+cli/dist
+cli/LICENSE
+*.tgz
+
 # misc
 .DS_Store
 *.pem
