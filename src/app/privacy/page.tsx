@@ -251,7 +251,9 @@ export default function PrivacyPage() {
             stored locally in your browser”. The session files contain your
             conversations, but we never receive them: not your prompts, the
             agent’s replies, or the names of your files or projects. You can
-            remove this at any time from your settings.
+            remove this at any time from your settings. We count how many times
+            you have, so that a browser that still remembers the folder can’t
+            add it back.
           </li>
         </ul>
         <p>

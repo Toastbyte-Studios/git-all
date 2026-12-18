@@ -48,8 +48,9 @@ export async function collectAgentActivity({
   ): Promise<CollectedActivity> => {
     const files = selectSessionFiles(
       (await Promise.all(folders.map(filesIn))).flat(),
-      (file) => file.split(path.sep).join('/'),
-    );
+      // Relative, so that the names of the folders above don't matter.
+      ({ name }) => name.split(path.sep).join('/'),
+    ).map(({ file }) => file);
     const prompts: Prompt[] = [];
     // One at a time: transcripts can be large.
     for (const file of files) {
@@ -73,10 +74,12 @@ export async function collectAgentActivity({
 }
 
 /** Every file under `folder`, or none if the folder doesn't exist. */
-async function filesIn(folder: string): Promise<string[]> {
+async function filesIn(
+  folder: string,
+): Promise<{ file: string; name: string }[]> {
   try {
     const names = await readdir(folder, { recursive: true });
-    return names.map((name) => path.join(folder, name));
+    return names.map((name) => ({ file: path.join(folder, name), name }));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;

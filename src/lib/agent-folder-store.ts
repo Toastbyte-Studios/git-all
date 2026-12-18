@@ -9,8 +9,13 @@ const STORE = 'agent-folders';
 
 export interface RememberedFolder {
   handle: FolderHandle;
-  /** When the folder was last counted and saved, in epoch milliseconds. */
+  /**
+   * Everything changed before this has been counted and saved, in epoch
+   * milliseconds.
+   */
   syncedAt: number;
+  /** The account's number of removals when this was connected. */
+  removals: number;
 }
 
 /**

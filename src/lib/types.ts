@@ -77,6 +77,12 @@ export interface AgentActivity {
   days: AgentActivityDay[];
 }
 
+export interface SavedAgentActivity {
+  activity: AgentActivity[];
+  /** How many times the owner has removed all of it. See migration 0008. */
+  removals: number;
+}
+
 export type ConnectionProvider = 'github' | 'gitlab' | 'bitbucket';
 
 export interface Connection {

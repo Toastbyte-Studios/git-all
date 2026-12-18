@@ -67,6 +67,9 @@ export function getPlatform(): Platform {
   return /Windows/.test(agent) ? 'windows' : 'linux';
 }
 
+export const isNamed = (error: unknown, name: string) =>
+  error instanceof DOMException && error.name === name;
+
 export interface SessionFile {
   /** Relative to the picked folder, with `/` between folders. */
   path: string;
@@ -76,16 +79,20 @@ export interface SessionFile {
 /** Enough for `.codex/sessions/<year>/<month>/<day>/<file>`. */
 const MAX_DEPTH = 5;
 
-/** Keeps to the session folders when the agent's whole folder was picked. */
+/**
+ * Keeps to the session folders when the agent's whole folder was picked, even
+ * if they are empty or missing: what else is in there is none of our business.
+ */
 function inSessionFolders(
   source: AgentActivitySource,
+  pickedName: string,
   files: SessionFile[],
 ): SessionFile[] {
   const within = files.filter(({ path }) =>
     SESSION_FOLDERS[source].some((folder) => path.startsWith(`${folder}/`)),
   );
   return selectSessionFiles(
-    within.length > 0 ? within : files,
+    within.length > 0 || pickedName === `.${source}` ? within : files,
     ({ path }) => path,
   );
 }
@@ -104,12 +111,18 @@ export async function filesFromHandle(
       if (entry.kind === 'file') {
         files.push({ path, open: () => entry.getFile() });
       } else if (depth < MAX_DEPTH) {
-        await walk(entry, `${path}/`, depth + 1);
+        try {
+          await walk(entry, `${path}/`, depth + 1);
+        } catch (error) {
+          // The agent deleted it while this ran. Unlike the picked folder
+          // itself going missing, that is nothing to report.
+          if (!isNamed(error, 'NotFoundError')) throw error;
+        }
       }
     }
   };
   await walk(handle, '', 1);
-  return inSessionFolders(source, files);
+  return inSessionFolders(source, handle.name, files);
 }
 
 /** Lists the session files in a folder picked with a folder input. */
@@ -117,12 +130,13 @@ export function filesFromInput(
   source: AgentActivitySource,
   list: Iterable<File>,
 ): SessionFile[] {
-  const files = Array.from(list, (file) => ({
-    // Starts with the picked folder's own name.
-    path: file.webkitRelativePath.split('/').slice(1).join('/'),
-    open: async () => file,
-  }));
-  return inSessionFolders(source, files);
+  let pickedName = '';
+  const files = Array.from(list, (file) => {
+    const [first, ...rest] = file.webkitRelativePath.split('/');
+    pickedName = first;
+    return { path: rest.join('/'), open: async () => file };
+  });
+  return inSessionFolders(source, pickedName, files);
 }
 
 export interface CountOptions {
@@ -158,24 +172,15 @@ export async function countSessionFiles(
   const prompts: Prompt[] = [];
   let unreadable = 0;
 
-  for (const [index, { path, open }] of files.entries()) {
+  for (const [index, file] of files.entries()) {
     signal?.throwIfAborted();
     onProgress?.(index, files.length);
-    try {
-      const file = await open();
-      if (file.lastModified < changedAfter) continue;
-      const text = isCompressed(path) ? await decompress(file) : file.text();
-      if (text === null) {
-        unreadable += 1;
-        continue;
-      }
-      prompts.push(...PROMPT_FINDERS[source](parseRecords(await text), path));
-    } catch (error) {
-      // The agent deletes old sessions, possibly while this runs.
-      if (error instanceof DOMException && error.name === 'NotFoundError') {
-        continue;
-      }
-      throw error;
+    const text = await readSession(file, changedAfter);
+    if (text === 'unreadable') unreadable += 1;
+    else if (text) {
+      prompts.push(
+        ...PROMPT_FINDERS[source](parseRecords(text.contents), file.path),
+      );
     }
   }
   signal?.throwIfAborted();
@@ -186,6 +191,34 @@ export async function countSessionFiles(
     days: since ? days.filter(({ date }) => date >= since) : days,
     unreadable,
   };
+}
+
+const READ_ATTEMPTS = 3;
+
+/** Returns null if there is nothing to count in it. */
+async function readSession(
+  { path, open }: SessionFile,
+  changedAfter: number,
+): Promise<{ contents: string } | 'unreadable' | null> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const file = await open();
+      if (file.lastModified < changedAfter) return null;
+      const contents = isCompressed(path)
+        ? await decompress(file)
+        : await file.text();
+      return contents === null ? 'unreadable' : { contents };
+    } catch (error) {
+      // The agent deletes old sessions, possibly while this runs.
+      if (isNamed(error, 'NotFoundError')) return null;
+      // A session in use was written to between opening and reading it.
+      // Opening it again gets the new version.
+      if (isNamed(error, 'NotReadableError') && attempt < READ_ATTEMPTS) {
+        continue;
+      }
+      throw error;
+    }
+  }
 }
 
 /** Returns null if this browser can't read the format Codex compresses to. */

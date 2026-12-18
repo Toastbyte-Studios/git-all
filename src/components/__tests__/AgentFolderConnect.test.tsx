@@ -13,7 +13,7 @@ import {
   loadFolder,
   rememberFolder,
 } from '@/lib/agent-folder-store';
-import type { AgentActivity } from '@/lib/types';
+import type { SavedAgentActivity } from '@/lib/types';
 import { AgentFolderConnect } from '../AgentFolderConnect';
 
 vi.mock('@/lib/agent-folder-store', () => ({
@@ -22,12 +22,15 @@ vi.mock('@/lib/agent-folder-store', () => ({
   forgetFolders: vi.fn(async () => {}),
 }));
 
-const SAVED: AgentActivity[] = [
-  {
-    source: 'claude',
-    days: [{ date: '2026-12-10', sessions: 1, messages: 1 }],
-  },
-];
+const SAVED: SavedAgentActivity = {
+  activity: [
+    {
+      source: 'claude',
+      days: [{ date: '2026-12-10', sessions: 1, messages: 1 }],
+    },
+  ],
+  removals: 3,
+};
 
 const line = (id: string, timestamp: string) =>
   JSON.stringify({
@@ -65,13 +68,14 @@ const onSaved = vi.fn();
 const onBusyChange = vi.fn();
 
 function renderConnect(
-  props: { hasActivity?: boolean; disabled?: boolean } = {},
+  props: Partial<Parameters<typeof AgentFolderConnect>[0]> = {},
 ) {
   return render(
     <AgentFolderConnect
       source="claude"
       userId="USER1"
       hasActivity={false}
+      removals={3}
       disabled={false}
       onSaved={onSaved}
       onBusyChange={onBusyChange}
@@ -93,7 +97,7 @@ beforeEach(() => {
     value: { writeText: vi.fn(async () => {}) },
   });
   fetchMock.mockImplementation(async () =>
-    Response.json({ ok: true, activity: SAVED }),
+    Response.json({ ok: true, ...SAVED }),
   );
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-18T20:00:00Z') });
 });
@@ -129,9 +133,12 @@ describe('connecting a folder', () => {
     fireEvent.click(button('Connect Claude Code'));
     fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('claude', SAVED));
+    await waitFor(() =>
+      expect(onSaved).toHaveBeenCalledWith(expect.objectContaining(SAVED)),
+    );
     const { body } = fetchMock.mock.calls[0][1];
     expect(JSON.parse(body)).toEqual({
+      userId: 'USER1',
       activity: [
         {
           source: 'claude',
@@ -142,6 +149,7 @@ describe('connecting a folder', () => {
     expect(rememberFolder).toHaveBeenCalledWith('USER1', 'claude', {
       handle,
       syncedAt: Date.parse('2026-12-18T20:00:00Z'),
+      removals: 3,
     });
     await screen.findByText(/Up to date/);
   });
@@ -232,10 +240,11 @@ describe('connecting a folder', () => {
 });
 
 describe('a remembered folder', () => {
-  const remember = (handle: FolderHandle) =>
+  const remember = (handle: FolderHandle, removals = 3) =>
     vi.mocked(loadFolder).mockResolvedValue({
       handle,
       syncedAt: Date.parse('2026-12-17T20:00:00Z'),
+      removals,
     });
   const newPrompt = line('2', '2026-12-18T10:00:00Z');
 
@@ -243,7 +252,9 @@ describe('a remembered folder', () => {
     remember(folder(newPrompt));
     renderConnect({ hasActivity: true });
 
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('claude', SAVED));
+    await waitFor(() =>
+      expect(onSaved).toHaveBeenCalledWith(expect.objectContaining(SAVED)),
+    );
     expect(loadFolder).toHaveBeenCalledWith('USER1', 'claude');
     expect(rememberFolder).toHaveBeenCalledWith(
       'USER1',
@@ -276,13 +287,79 @@ describe('a remembered folder', () => {
   });
 
   it('is forgotten, not used, if its activity was removed elsewhere', async () => {
-    remember(folder(newPrompt));
-    renderConnect({ hasActivity: false });
+    remember(folder(newPrompt), 2);
+    // Something was imported again after the removal.
+    renderConnect({ hasActivity: true });
     await ready();
 
     expect(forgetFolders).toHaveBeenCalledWith('USER1', 'claude');
     expect(fetchMock).not.toHaveBeenCalled();
     expect(button('Connect Claude Code')).toBeTruthy();
+  });
+
+  it('is forgotten if its activity is removed after the page loaded', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ error: 'activity_removed' }, { status: 409 }),
+    );
+    remember(folder(newPrompt));
+    renderConnect({ hasActivity: true });
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/removed/);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).removals).toBe(3);
+    expect(forgetFolders).toHaveBeenCalledWith('USER1', 'claude');
+    expect(button('Connect Claude Code')).toBeTruthy();
+  });
+
+  it('cannot be cancelled once it is sending', async () => {
+    let finish: (response: Response) => void = () => {};
+    fetchMock.mockReturnValue(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    remember(folder(newPrompt));
+    renderConnect({ hasActivity: true });
+
+    await screen.findByText(/Saving new Claude Code days/);
+    expect(screen.queryByRole('button')).toBeNull();
+    // Keeps removal blocked.
+    expect(onBusyChange).toHaveBeenLastCalledWith('claude', true);
+
+    finish(Response.json({ ok: true, ...SAVED }));
+    await screen.findByText(/Up to date/);
+  });
+
+  it('can still be updated when checking permission fails', async () => {
+    const handle = folder(newPrompt);
+    vi.mocked(handle.queryPermission).mockRejectedValue(
+      new DOMException('', 'InvalidStateError'),
+    );
+    remember(handle);
+    renderConnect({ hasActivity: true });
+
+    expect(
+      await screen.findByRole('button', { name: 'Update Claude Code' }),
+    ).toBeTruthy();
+  });
+
+  it('tries sessions it could not open again next time', async () => {
+    vi.stubGlobal('DecompressionStream', undefined);
+    const handle = folder();
+    Object.assign(handle, {
+      async *values() {
+        yield {
+          kind: 'file',
+          name: 'a.jsonl.zst',
+          getFile: async () => new File(['x'], 'a.jsonl.zst'),
+        };
+      },
+    });
+    remember(handle);
+    renderConnect({ hasActivity: true });
+
+    await screen.findByText(/1 compressed session couldn’t be read/);
+    expect(screen.queryByText(/^Up to date/)).toBeNull();
+    expect(rememberFolder).not.toHaveBeenCalled();
   });
 
   it('can be disconnected without removing activity', async () => {

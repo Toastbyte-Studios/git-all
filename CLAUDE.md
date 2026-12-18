@@ -94,7 +94,7 @@ Both file formats are undocumented and change between versions. Count prompts a 
 
 `src/lib/agent-activity.ts` validates the counts in the browser and again in `/api/profile/agent-activity`. Don't put the counts in a link, even after `#`: Cloudflare Zaraz sends the full page address on load, before consent.
 
-`src/lib/agent-activity-store.ts` saves to `agent_activity_days` (migration 0007), keeping the higher count for a day that is already saved. Only the owner sees it. `users.show_agent_activity` exists for sharing it later, but nothing reads it yet.
+`src/lib/agent-activity-store.ts` saves to `agent_activity_days` (migration 0007), keeping the higher count for a day that is already saved. `users.agent_activity_removals` (migration 0008) goes up each time the owner removes everything: remembered folders store it, and a save made without asking is refused if it has changed, so another browser can't add removed activity back. Requests also name the user the page belongs to, because another tab can switch accounts. Only the owner sees it. `users.show_agent_activity` exists for sharing it later, but nothing reads it yet.
 
 ### Two-mode UI
 

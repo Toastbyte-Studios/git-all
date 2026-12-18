@@ -27,10 +27,10 @@ const TEXT =
 
 const fetchMock = vi.fn();
 
-function renderPanel(initialActivity: AgentActivity[] | null = []) {
+function renderPanel(activity: AgentActivity[] | null = []) {
   return render(
     <AgentActivityPanel
-      initialActivity={initialActivity}
+      initialActivity={activity && { activity, removals: 0 }}
       range={RANGE}
       userId="USER1"
     />,
@@ -68,7 +68,11 @@ describe('AgentActivityPanel', () => {
 
   it('shows nothing to someone without a profile', () => {
     const { container } = render(
-      <AgentActivityPanel initialActivity={[]} range={RANGE} userId={null} />,
+      <AgentActivityPanel
+        initialActivity={{ activity: [], removals: 0 }}
+        range={RANGE}
+        userId={null}
+      />,
     );
 
     expect(container.innerHTML).toBe('');
@@ -92,7 +96,9 @@ describe('AgentActivityPanel', () => {
   });
 
   it('saves on click and shows what the server has', async () => {
-    fetchMock.mockResolvedValue(Response.json({ ok: true, activity: SAVED }));
+    fetchMock.mockResolvedValue(
+      Response.json({ ok: true, activity: SAVED, removals: 0 }),
+    );
     renderPanel();
     paste(TEXT);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -185,18 +191,21 @@ describe('AgentActivityPanel', () => {
   it('shows activity the server sends after a refresh', () => {
     window.history.replaceState(null, '', '/whoami');
     const { rerender } = renderPanel(SAVED);
-    const refreshWith = (activity: AgentActivity[]) =>
+    const refreshWith = (activity: AgentActivity[], removals: number) =>
       rerender(
         <AgentActivityPanel
-          initialActivity={activity}
+          initialActivity={{ activity, removals }}
           range={RANGE}
           userId="USER1"
         />,
       );
 
-    refreshWith([{ source: 'codex', days: SAVED[0].days }]);
+    refreshWith([{ source: 'codex', days: SAVED[0].days }], 0);
     expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();
-    refreshWith([]);
+    // Sent before that was saved.
+    refreshWith(SAVED, 0);
+    expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();
+    refreshWith([], 1);
     expect(screen.queryByRole('heading', { name: 'Codex' })).toBeNull();
   });
 
@@ -230,7 +239,10 @@ describe('AgentActivityPanel', () => {
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: 'Claude Code' })).toBeNull(),
     );
-    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: 'DELETE',
+      body: JSON.stringify({ userId: 'USER1' }),
+    });
     // Or the next visit would add it all back.
     expect(forgetFolders).toHaveBeenCalledWith('USER1');
   });

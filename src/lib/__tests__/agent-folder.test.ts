@@ -88,6 +88,40 @@ describe('filesFromHandle', () => {
     },
   );
 
+  it('reads nothing else when the session folders are missing', async () => {
+    const handle = folder({ 'history.jsonl': '', projects: {} }, '.claude');
+
+    await expect(filesFromHandle('claude', handle)).resolves.toEqual([]);
+  });
+
+  describe('when a folder is gone', () => {
+    const gone = (name: string) =>
+      Object.assign(folder({}, name), {
+        async *values() {
+          throw new DOMException('', 'NotFoundError');
+        },
+      });
+
+    it('leaves out one the agent deleted', async () => {
+      const handle = Object.assign(folder({}), {
+        async *values() {
+          yield gone('deleted');
+          yield* folder({ 'a.jsonl': '' }).values();
+        },
+      });
+
+      expect(paths(await filesFromHandle('claude', handle))).toEqual([
+        'a.jsonl',
+      ]);
+    });
+
+    it('fails if it is the picked one', async () => {
+      await expect(
+        filesFromHandle('claude', gone('projects')),
+      ).rejects.toMatchObject({ name: 'NotFoundError' });
+    });
+  });
+
   it('does not wander deep into an unrelated folder', async () => {
     const deep = { a: { b: { c: { d: { e: { f: { 'x.jsonl': '' } } } } } } };
 
@@ -123,6 +157,9 @@ describe('filesFromInput', () => {
     expect(
       paths(filesFromInput('claude', [file('projects/app/a.jsonl')])),
     ).toEqual(['app/a.jsonl']);
+    expect(filesFromInput('claude', [file('.claude/history.jsonl')])).toEqual(
+      [],
+    );
   });
 });
 
@@ -233,5 +270,39 @@ describe('countSessionFiles', () => {
       options,
     );
     expect(days).toHaveLength(1);
+  });
+
+  describe('when a file changes while it is being read', () => {
+    const changing = (failures: number) => {
+      const text = claudeLine('1', '2026-12-09T10:00:00Z');
+      const open = vi.fn(async () => {
+        const file = new File([text], 'a.jsonl');
+        if (open.mock.calls.length <= failures) {
+          file.text = async () => {
+            throw new DOMException('', 'NotReadableError');
+          };
+        }
+        return file;
+      });
+      return { path: 'a.jsonl', open };
+    };
+
+    it('opens it again', async () => {
+      const { days } = await countSessionFiles(
+        'claude',
+        [changing(2)],
+        options,
+      );
+      expect(days).toEqual([{ date: '2026-12-09', sessions: 1, messages: 1 }]);
+    });
+
+    it('gives up in the end', async () => {
+      const file = changing(Infinity);
+
+      await expect(
+        countSessionFiles('claude', [file], options),
+      ).rejects.toMatchObject({ name: 'NotReadableError' });
+      expect(file.open).toHaveBeenCalledTimes(3);
+    });
   });
 });

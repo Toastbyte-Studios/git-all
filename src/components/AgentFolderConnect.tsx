@@ -19,13 +19,14 @@ import {
   AGENT_ACTIVITY_LABELS,
   parseAgentActivity,
 } from '@/lib/agent-activity';
-import { saveActivity } from '@/lib/agent-activity-client';
+import { ActivityError, saveActivity } from '@/lib/agent-activity-client';
 import {
   countSessionFiles,
   filesFromHandle,
   filesFromInput,
   getFolderPicker,
   getPlatform,
+  isNamed,
   sessionFolderPath,
   type FolderHandle,
   type Platform,
@@ -38,9 +39,9 @@ import {
   type RememberedFolder,
 } from '@/lib/agent-folder-store';
 import type {
-  AgentActivity,
   AgentActivityDay,
   AgentActivitySource,
+  SavedAgentActivity,
 } from '@/lib/types';
 
 type Status =
@@ -56,6 +57,8 @@ type Status =
       /** Set when updating, so that Cancel can go back to it. */
       folder?: RememberedFolder;
     }
+  /** Sending an update. Too late to cancel, because it may have arrived. */
+  | { step: 'sending' }
   | {
       step: 'preview' | 'saving';
       days: AgentActivityDay[];
@@ -64,18 +67,20 @@ type Status =
       /** Only set where the browser can remember it. */
       handle?: FolderHandle;
     }
-  | { step: 'connected' };
+  | { step: 'connected'; unreadable: number };
 
-const BUSY = new Set<Status['step']>(['checking', 'counting', 'saving']);
+const BUSY = new Set<Status['step']>([
+  'checking',
+  'counting',
+  'sending',
+  'saving',
+]);
 
 const HOW_TO_PASTE: Record<Exclude<Platform, 'mobile'>, string> = {
   mac: 'press Cmd+Shift+G, paste it, press Return and choose Open',
   windows: 'paste it into the Folder box and choose Select Folder',
   linux: 'press Ctrl+L, paste it and choose Open',
 };
-
-const isNamed = (error: unknown, name: string) =>
-  error instanceof DOMException && error.name === name;
 
 /** The local calendar date, as `YYYY-MM-DD`. */
 function localDate(time: number): string {
@@ -91,9 +96,11 @@ interface AgentFolderConnectProps {
   userId: string;
   /** Whether any activity from this agent is saved. */
   hasActivity: boolean;
+  /** How many times the account's activity has been removed. */
+  removals: number;
   disabled: boolean;
-  /** `activity` is everything saved when this agent's save finished. */
-  onSaved: (source: AgentActivitySource, activity: AgentActivity[]) => void;
+  /** Called with everything on the account when a save finishes. */
+  onSaved: (saved: SavedAgentActivity) => void;
   onBusyChange: (source: AgentActivitySource, busy: boolean) => void;
 }
 
@@ -106,6 +113,7 @@ export function AgentFolderConnect({
   source,
   userId,
   hasActivity,
+  removals,
   disabled,
   onSaved,
   onBusyChange,
@@ -158,24 +166,42 @@ export function AgentFolderConnect({
       const { handle } = folder;
       const startedAt = Date.now();
       try {
-        const { days } = await count(
+        const { days, unreadable } = await count(
           () => filesFromHandle(source, handle, signal),
           signal,
           folder,
         );
         if (days.length > 0) {
-          const saved = await saveActivity([{ source, days }]);
+          setStatus({ step: 'sending' });
+          const saved = await saveActivity(
+            userId,
+            [{ source, days }],
+            folder.removals,
+          );
           if (signal.aborted) return;
-          onSaved(source, saved);
+          onSaved(saved);
         }
-        await rememberFolder(userId, source, { handle, syncedAt: startedAt });
-        if (!signal.aborted) setStatus({ step: 'connected' });
+        // Skipped files are only tried again if this stays where it was.
+        if (unreadable === 0) {
+          await rememberFolder(userId, source, {
+            ...folder,
+            syncedAt: startedAt,
+          });
+        }
+        if (!signal.aborted) setStatus({ step: 'connected', unreadable });
       } catch (reason) {
         if (signal.aborted) return;
-        if (isNamed(reason, 'NotFoundError')) {
+        const moved = isNamed(reason, 'NotFoundError');
+        const removed =
+          reason instanceof ActivityError && reason.code === 'activity_removed';
+        if (moved || removed) {
           await forgetFolders(userId, source);
           setStatus({ step: 'disconnected' });
-          setError(`The ${label} folder has moved. Connect it again.`);
+          setError(
+            moved
+              ? `The ${label} folder has moved. Connect it again.`
+              : messageOf(reason, label),
+          );
           return;
         }
         setStatus({ step: 'paused', folder });
@@ -186,20 +212,23 @@ export function AgentFolderConnect({
   );
 
   // Only for the first render: later changes come from what happens here.
-  const hadActivity = useRef(hasActivity);
+  const initialRemovals = useRef(removals);
   useEffect(() => {
     const signal = begin();
     void (async () => {
       const folder = await loadFolder(userId, source);
       if (signal.aborted) return;
       if (!folder) return setStatus({ step: 'disconnected' });
-      if (!hadActivity.current) {
+      if (folder.removals < initialRemovals.current) {
         // Removed in another browser. Using the folder would add it all back.
         await forgetFolders(userId, source);
         if (!signal.aborted) setStatus({ step: 'disconnected' });
         return;
       }
-      const permission = await folder.handle.queryPermission({ mode: 'read' });
+      const permission = await folder.handle
+        .queryPermission({ mode: 'read' })
+        // Updating asks again, and can say what is wrong.
+        .catch(() => 'prompt' as const);
       if (signal.aborted) return;
       if (permission === 'granted') return update(folder, signal);
       setStatus({ step: 'paused', folder });
@@ -280,15 +309,22 @@ export function AgentFolderConnect({
     }
     setStatus({ ...ready, step: 'saving' });
     try {
-      const saved = await saveActivity(activity);
+      const saved = await saveActivity(userId, activity);
+      const { unreadable } = ready;
       const remembered =
         ready.handle !== undefined &&
         (await rememberFolder(userId, source, {
           handle: ready.handle,
-          syncedAt: ready.startedAt,
+          // Skipped files are only tried again if nothing counts as synced.
+          syncedAt: unreadable === 0 ? ready.startedAt : 0,
+          removals: saved.removals,
         }));
-      setStatus({ step: remembered ? 'connected' : 'disconnected' });
-      onSaved(source, saved);
+      setStatus(
+        remembered
+          ? { step: 'connected', unreadable }
+          : { step: 'disconnected' },
+      );
+      onSaved(saved);
     } catch (reason) {
       setStatus({ ...ready, step: 'preview' });
       setError(messageOf(reason, label));
@@ -345,6 +381,8 @@ export function AgentFolderConnect({
               This copies the path{' '}
               <code>{sessionFolderPath(source, platform)}</code>. In the window
               that opens, {HOW_TO_PASTE[platform]}.
+              {source === 'codex' &&
+                ' Sessions you’ve archived are kept somewhere else, so they aren’t counted.'}
             </Note>
           )}
         </>
@@ -396,6 +434,10 @@ export function AgentFolderConnect({
         </div>
       )}
 
+      {status.step === 'sending' && (
+        <Note role="status">Saving new {label} days…</Note>
+      )}
+
       {(status.step === 'preview' || status.step === 'saving') && (
         <div
           className="rounded-lg p-3 space-y-3"
@@ -412,7 +454,7 @@ export function AgentFolderConnect({
             {status.handle &&
               ' This browser will remember the folder, so GitAll can add new days when you open this page.'}
             {status.unreadable > 0 &&
-              ` ${plural(status.unreadable, 'compressed session')} couldn’t be read by this browser.`}
+              ` ${describeUnreadable(status.unreadable)}`}
           </Note>
           <div className="flex gap-2">
             <button
@@ -443,8 +485,11 @@ export function AgentFolderConnect({
       {status.step === 'connected' && (
         <div className="flex items-center gap-2">
           <Note role="status">
-            Up to date. New {label} days are added when you open this page,
-            though your browser may ask first.
+            {status.unreadable > 0
+              ? `${describeUnreadable(status.unreadable)} Everything else is up to date.`
+              : 'Up to date.'}{' '}
+            New {label} days are added when you open this page, though your
+            browser may ask first.
           </Note>
           <DisconnectButton label={label} onClick={handleDisconnect} />
         </div>
@@ -462,6 +507,9 @@ export function AgentFolderConnect({
     </div>
   );
 }
+
+const describeUnreadable = (files: number) =>
+  `${plural(files, 'compressed session')} couldn’t be read by this browser, so some days may be missing or too low.`;
 
 function messageOf(reason: unknown, label: string): string {
   // DOMExceptions come from reading files, and aren't written for people.

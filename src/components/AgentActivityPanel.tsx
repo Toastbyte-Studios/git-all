@@ -15,15 +15,16 @@ import { ContributionGrid } from '@/components/ContributionGrid';
 import {
   AGENT_ACTIVITY_LABELS,
   agentActivityCalendar,
+  mergeSavedActivity,
   parseAgentActivityText,
   summarizeAgentActivity,
 } from '@/lib/agent-activity';
 import { removeActivity, saveActivity } from '@/lib/agent-activity-client';
 import { forgetFolders } from '@/lib/agent-folder-store';
 import type {
-  AgentActivity,
   AgentActivityDay,
   AgentActivitySource,
+  SavedAgentActivity,
 } from '@/lib/types';
 
 const SOURCES = Object.keys(AGENT_ACTIVITY_LABELS) as AgentActivitySource[];
@@ -42,7 +43,7 @@ interface DateRange {
 
 interface AgentActivityPanelProps {
   /** What the server has, or null if it couldn't be loaded. */
-  initialActivity: AgentActivity[] | null;
+  initialActivity: SavedAgentActivity | null;
   /** The period selected on the page. */
   range: DateRange;
   userId: string | null;
@@ -58,19 +59,20 @@ export function AgentActivityPanel({
   range,
   userId,
 }: AgentActivityPanelProps) {
-  const [activity, setActivity] = useState(initialActivity);
-  // A refresh of the page's data replaces what is shown, since activity may
-  // have been imported or removed in another tab.
+  const [saved, setSaved] = useState(initialActivity);
+  // A refresh of the page's data can include activity that was imported or
+  // removed in another tab.
   const [loadedActivity, setLoadedActivity] = useState(initialActivity);
   if (initialActivity !== loadedActivity) {
     setLoadedActivity(initialActivity);
-    setActivity(initialActivity);
+    setSaved(initialActivity && mergeSavedActivity(saved, initialActivity));
   }
+  const activity = saved?.activity;
   const [importing, setImporting] = useState(false);
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
   const [busySources, setBusySources] = useState<AgentActivitySource[]>([]);
   // Changing this restarts the Connect controls after a removal.
-  const [removals, setRemovals] = useState(0);
+  const [restarts, setRestarts] = useState(0);
 
   const handleBusyChange = useCallback(
     (source: AgentActivitySource, busy: boolean) =>
@@ -81,18 +83,9 @@ export function AgentActivityPanel({
     [],
   );
 
-  // Both agents can save at once, and the replies can arrive in either order,
-  // so each one only updates its own agent.
-  const handleConnected = useCallback(
-    (source: AgentActivitySource, saved: AgentActivity[]) =>
-      setActivity((current) =>
-        SOURCES.flatMap(
-          (each) =>
-            (each === source ? saved : (current ?? [])).find(
-              (entry) => entry.source === each,
-            ) ?? [],
-        ),
-      ),
+  const handleSaved = useCallback(
+    (incoming: SavedAgentActivity) =>
+      setSaved((current) => mergeSavedActivity(current, incoming)),
     [],
   );
 
@@ -130,7 +123,7 @@ export function AgentActivityPanel({
         </p>
       </div>
 
-      {!activity && (
+      {!saved && (
         <p
           role="alert"
           className="text-xs"
@@ -140,25 +133,28 @@ export function AgentActivityPanel({
         </p>
       )}
 
-      {activity &&
+      {saved &&
         SOURCES.map((source) => {
-          const saved = activity.find((entry) => entry.source === source);
+          const days = saved.activity.find(
+            (entry) => entry.source === source,
+          )?.days;
           return (
-            <div key={`${source}-${removals}`} className="space-y-2">
-              {saved && (
+            <div key={`${source}-${restarts}`} className="space-y-2">
+              {days && (
                 <ActivityGrid
                   label={AGENT_ACTIVITY_LABELS[source]}
-                  days={saved.days}
+                  days={days}
                   range={range}
                 />
               )}
               <AgentFolderConnect
                 source={source}
                 userId={userId}
-                hasActivity={saved !== undefined}
+                hasActivity={days !== undefined}
+                removals={saved.removals}
                 // Anything saved during a removal could be erased by it.
                 disabled={confirmingRemoval}
-                onSaved={handleConnected}
+                onSaved={handleSaved}
                 onBusyChange={handleBusyChange}
               />
             </div>
@@ -167,9 +163,10 @@ export function AgentActivityPanel({
 
       {importing && (
         <ImportBox
+          userId={userId}
           onCancel={closeImport}
-          onSaved={(saved) => {
-            setActivity(saved);
+          onSaved={(incoming) => {
+            handleSaved(incoming);
             closeImport();
           }}
         />
@@ -183,9 +180,12 @@ export function AgentActivityPanel({
           onRemove={async () => {
             // First, so that nothing is added back if this is interrupted.
             await forgetFolders(userId);
-            setRemovals((count) => count + 1);
-            await removeActivity();
-            setActivity([]);
+            setRestarts((count) => count + 1);
+            await removeActivity(userId);
+            setSaved((current) => ({
+              activity: [],
+              removals: (current?.removals ?? 0) + 1,
+            }));
             setConfirmingRemoval(false);
           }}
         />
@@ -281,11 +281,13 @@ function DayTable({
 }
 
 function ImportBox({
+  userId,
   onCancel,
   onSaved,
 }: {
+  userId: string;
   onCancel: () => void;
-  onSaved: (activity: AgentActivity[]) => void;
+  onSaved: (saved: SavedAgentActivity) => void;
 }) {
   const id = useId();
   const [text, setText] = useState('');
@@ -304,7 +306,7 @@ function ImportBox({
     setSaving(true);
     setSaveError(null);
     try {
-      onSaved(await saveActivity(preview));
+      onSaved(await saveActivity(userId, preview));
       return;
     } catch (reason) {
       setSaveError((reason as Error).message);
