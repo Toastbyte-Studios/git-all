@@ -1,8 +1,17 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetFolders } from '@/lib/agent-folder-store';
 import type { AgentActivity } from '@/lib/types';
 import { AgentActivityPanel } from '../AgentActivityPanel';
+
+vi.mock('@/lib/agent-folder-store', () => ({
+  loadFolder: vi.fn(async () => undefined),
+  rememberFolder: vi.fn(async () => true),
+  updateFolder: vi.fn(async () => {}),
+  forgetConnection: vi.fn(async () => {}),
+  forgetFolders: vi.fn(async () => true),
+}));
 
 const RANGE = { from: '2025-12-17', to: '2026-12-16' };
 const SAVED: AgentActivity[] = [
@@ -20,10 +29,10 @@ const TEXT =
 
 const fetchMock = vi.fn();
 
-function renderPanel(initialActivity: AgentActivity[] | null = []) {
+function renderPanel(activity: AgentActivity[] | null = []) {
   return render(
     <AgentActivityPanel
-      initialActivity={initialActivity}
+      initialActivity={activity && { activity, removals: 0 }}
       range={RANGE}
       userId="USER1"
     />,
@@ -47,10 +56,28 @@ afterEach(() => {
 });
 
 describe('AgentActivityPanel', () => {
-  it('stays hidden until there is something to show or import', () => {
+  it('offers to connect both agents, and nothing to remove, at first', () => {
     window.history.replaceState(null, '', '/whoami');
+    renderPanel();
 
-    expect(renderPanel().container.innerHTML).toBe('');
+    expect(
+      screen.getByRole('button', { name: 'Connect Claude Code' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Connect Codex' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
+    expect(screen.queryByLabelText(/Paste/)).toBeNull();
+  });
+
+  it('shows nothing to someone without a profile', () => {
+    const { container } = render(
+      <AgentActivityPanel
+        initialActivity={{ activity: [], removals: 0 }}
+        range={RANGE}
+        userId={null}
+      />,
+    );
+
+    expect(container.innerHTML).toBe('');
   });
 
   it('previews pasted activity without sending it', () => {
@@ -71,7 +98,9 @@ describe('AgentActivityPanel', () => {
   });
 
   it('saves on click and shows what the server has', async () => {
-    fetchMock.mockResolvedValue(Response.json({ ok: true, activity: SAVED }));
+    fetchMock.mockResolvedValue(
+      Response.json({ ok: true, activity: SAVED, removals: 0 }),
+    );
     renderPanel();
     paste(TEXT);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -158,45 +187,67 @@ describe('AgentActivityPanel', () => {
     renderPanel(null);
 
     expect(screen.getByRole('alert').textContent).toMatch(/couldn’t be loaded/);
-    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
   });
 
   it('shows activity the server sends after a refresh', () => {
     window.history.replaceState(null, '', '/whoami');
-    const { container, rerender } = renderPanel(SAVED);
-    const refreshWith = (activity: AgentActivity[]) =>
+    const { rerender } = renderPanel(SAVED);
+    const refreshWith = (activity: AgentActivity[], removals: number) =>
       rerender(
         <AgentActivityPanel
-          initialActivity={activity}
+          initialActivity={{ activity, removals }}
           range={RANGE}
           userId="USER1"
         />,
       );
 
-    refreshWith([{ source: 'codex', days: SAVED[0].days }]);
+    refreshWith([{ source: 'codex', days: SAVED[0].days }], 0);
     expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();
-    refreshWith([]);
-    expect(container.innerHTML).toBe('');
+    // Sent before that was saved.
+    refreshWith(SAVED, 0);
+    expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();
+    refreshWith([], 1);
+    expect(screen.queryByRole('heading', { name: 'Codex' })).toBeNull();
   });
 
   it('says the activity is private and self-reported', () => {
     renderPanel(SAVED);
 
-    expect(screen.getByText(/Self-reported.*Only you can see it/)).toBeTruthy();
+    expect(
+      screen.getByText(/self-reported, and only you can see it/),
+    ).toBeTruthy();
   });
 
   it('removes activity only after confirming', async () => {
     window.history.replaceState(null, '', '/whoami');
-    fetchMock.mockResolvedValue(Response.json({ ok: true }));
-    const { container } = renderPanel(SAVED);
+    fetchMock.mockResolvedValue(
+      Response.json({ ok: true, activity: [], removals: 1 }),
+    );
+    renderPanel(SAVED);
+    const remove = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Remove agent activity',
+    });
+    // Not while the Connect controls are still busy.
+    await waitFor(() => expect(remove.disabled).toBe(false));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(remove);
     expect(fetchMock).not.toHaveBeenCalled();
-    // An import started now could be erased by the removal.
-    expect(screen.queryByRole('button', { name: 'Import more' })).toBeNull();
+    // Anything saved now could be erased by the removal.
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Connect Codex' })
+        .disabled,
+    ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Remove all' }));
 
-    await waitFor(() => expect(container.innerHTML).toBe(''));
-    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Claude Code' })).toBeNull(),
+    );
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: 'DELETE',
+      body: JSON.stringify({ userId: 'USER1' }),
+    });
+    // Or the next visit would add it all back.
+    expect(forgetFolders).toHaveBeenCalledWith('USER1');
   });
 });

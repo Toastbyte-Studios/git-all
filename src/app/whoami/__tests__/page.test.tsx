@@ -114,12 +114,15 @@ describe('WhoAmIPage auth gate', () => {
   });
 
   it("passes the owner's imported agent activity", async () => {
-    const activity = [
-      {
-        source: 'claude' as const,
-        days: [{ date: '2026-12-01', sessions: 1, messages: 2 }],
-      },
-    ];
+    const activity = {
+      activity: [
+        {
+          source: 'claude' as const,
+          days: [{ date: '2026-12-01', sessions: 1, messages: 2 }],
+        },
+      ],
+      removals: 0,
+    };
     vi.mocked(getAuthSession).mockResolvedValue({
       ...SAMPLE_SESSION,
       userId: 'USER1',

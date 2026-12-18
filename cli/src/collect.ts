@@ -2,13 +2,15 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
-import { claudePrompts } from './claude';
-import { codexPrompts } from './codex';
-import { countByDay, type Prompt } from './day-counts';
-import { isRecord, type JsonRecord } from './json';
+import {
+  countByDay,
+  isCompressed,
+  parseRecords,
+  PROMPT_FINDERS,
+  selectSessionFiles,
+  type Prompt,
+} from '../../src/lib/agent-sessions';
 import type { AgentActivity } from '../../src/lib/types';
-
-const COMPRESSED = '.zst';
 
 export interface CollectedActivity extends AgentActivity {
   /**
@@ -25,8 +27,6 @@ export interface CollectOptions {
   /** IANA name. Defaults to the machine's own time zone. */
   timeZone?: string;
 }
-
-type PromptFinder = (records: JsonRecord[], fallbackId: string) => Prompt[];
 
 /**
  * Counts each agent's prompts and sessions per day from the files it keeps on
@@ -45,17 +45,17 @@ export async function collectAgentActivity({
   const read = async (
     source: AgentActivity['source'],
     folders: string[],
-    findPrompts: PromptFinder,
   ): Promise<CollectedActivity> => {
-    // Codex file names start with a timestamp, so sorting by name across
-    // folders reads an original session before any fork that copied it.
-    const files = (await Promise.all(folders.map(sessionFiles)))
-      .flat()
-      .sort((a, b) => (path.basename(a) < path.basename(b) ? -1 : 1));
+    const files = selectSessionFiles(
+      (await Promise.all(folders.map(filesIn))).flat(),
+      // Relative, so that the names of the folders above don't matter.
+      ({ name }) => name.split(path.sep).join('/'),
+    ).map(({ file }) => file);
     const prompts: Prompt[] = [];
     // One at a time: transcripts can be large.
     for (const file of files) {
-      prompts.push(...findPrompts(await readRecords(file), file));
+      const records = parseRecords(await readText(file));
+      prompts.push(...PROMPT_FINDERS[source](records, file));
     }
     return {
       source,
@@ -65,56 +65,30 @@ export async function collectAgentActivity({
   };
 
   return [
-    await read('claude', [path.join(claudeHome, 'projects')], claudePrompts),
-    await read(
-      'codex',
-      [
-        path.join(codexHome, 'sessions'),
-        path.join(codexHome, 'archived_sessions'),
-      ],
-      codexPrompts,
-    ),
+    await read('claude', [path.join(claudeHome, 'projects')]),
+    await read('codex', [
+      path.join(codexHome, 'sessions'),
+      path.join(codexHome, 'archived_sessions'),
+    ]),
   ];
 }
 
-/** Session files under `folder`, or none if the folder doesn't exist. */
-async function sessionFiles(folder: string): Promise<string[]> {
-  let names: string[];
+/** Every file under `folder`, or none if the folder doesn't exist. */
+async function filesIn(
+  folder: string,
+): Promise<{ file: string; name: string }[]> {
   try {
-    names = await readdir(folder, { recursive: true });
+    const names = await readdir(folder, { recursive: true });
+    return names.map((name) => ({ file: path.join(folder, name), name }));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
-
-  const plain = new Set(names.filter((name) => name.endsWith('.jsonl')));
-  // Codex compresses old sessions in place, so both copies can exist briefly.
-  const compressed = names.filter(
-    (name) =>
-      name.endsWith(`.jsonl${COMPRESSED}`) &&
-      !plain.has(name.slice(0, -COMPRESSED.length)),
-  );
-
-  return [...plain, ...compressed]
-    .filter((name) => !name.split(path.sep).includes('subagents'))
-    .map((name) => path.join(folder, name));
 }
 
-/** Parses a JSON Lines file, skipping lines that aren't JSON objects. */
-async function readRecords(file: string): Promise<JsonRecord[]> {
+async function readText(file: string): Promise<string> {
   const raw = await readFile(file);
-  const contents = file.endsWith(COMPRESSED) ? await decompress(raw) : raw;
-
-  const records: JsonRecord[] = [];
-  for (const line of contents.toString('utf8').split('\n')) {
-    try {
-      const value: unknown = JSON.parse(line);
-      if (isRecord(value)) records.push(value);
-    } catch {
-      // Blank, or still being written by a running session.
-    }
-  }
-  return records;
+  return (isCompressed(file) ? await decompress(raw) : raw).toString('utf8');
 }
 
 function decompress(data: Buffer): Promise<Buffer> {

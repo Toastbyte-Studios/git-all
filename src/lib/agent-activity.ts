@@ -4,6 +4,7 @@ import type {
   AgentActivityDay,
   AgentActivitySource,
   ContributionData,
+  SavedAgentActivity,
 } from './types';
 
 export const AGENT_ACTIVITY_LABELS: Record<AgentActivitySource, string> = {
@@ -118,6 +119,47 @@ export function parseAgentActivityText(
     [...activity].map(([source, days]) => ({ source, days })),
     now,
   );
+}
+
+/** Keeps the higher of each count, as the server does. */
+function mergeAgentActivity(...sets: AgentActivity[][]): AgentActivity[] {
+  return (Object.keys(AGENT_ACTIVITY_LABELS) as AgentActivitySource[]).flatMap(
+    (source) => {
+      const days = new Map<string, AgentActivityDay>();
+      for (const entry of sets.flat()) {
+        if (entry.source !== source) continue;
+        for (const day of entry.days) {
+          const other = days.get(day.date);
+          days.set(day.date, {
+            date: day.date,
+            sessions: Math.max(day.sessions, other?.sessions ?? 0),
+            messages: Math.max(day.messages, other?.messages ?? 0),
+          });
+        }
+      }
+      if (days.size === 0) return [];
+      return {
+        source,
+        days: [...days.values()].sort((a, b) => (a.date < b.date ? -1 : 1)),
+      };
+    },
+  );
+}
+
+/**
+ * Applies a reply or refresh to what is already shown. They can arrive in any
+ * order, so anything from before a removal is ignored.
+ */
+export function mergeSavedActivity(
+  current: SavedAgentActivity | null,
+  incoming: SavedAgentActivity,
+): SavedAgentActivity {
+  if (!current || incoming.removals > current.removals) return incoming;
+  if (incoming.removals < current.removals) return current;
+  return {
+    removals: current.removals,
+    activity: mergeAgentActivity(current.activity, incoming.activity),
+  };
 }
 
 export interface AgentActivitySummary {

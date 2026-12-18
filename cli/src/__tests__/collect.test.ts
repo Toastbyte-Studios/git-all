@@ -54,6 +54,14 @@ const collect = (env: Record<string, string | undefined> = {}) =>
   collectAgentActivity({ home, env, timeZone: 'UTC' });
 
 describe('collectAgentActivity', () => {
+  it('ignores the names of the folders above', async () => {
+    home = path.join(home, 'subagents');
+    write('.claude/projects/app/s1.jsonl', claudeLine('1', 's1'));
+
+    const [claude] = await collect();
+    expect(claude.filesRead).toBe(1);
+  });
+
   it('returns no days for either agent when nothing is installed', async () => {
     await expect(collect()).resolves.toEqual([
       { source: 'claude', days: [], filesRead: 0 },
