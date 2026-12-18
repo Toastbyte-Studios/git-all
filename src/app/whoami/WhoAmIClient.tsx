@@ -7,6 +7,7 @@ import { ContributionsView } from '@/components/ContributionsView';
 import { CopyToast } from '@/components/CopyToast';
 import { ProfileHeader } from '@/components/ProfileHeader';
 import { TimePeriodSelector } from '@/components/TimePeriodSelector';
+import { forgetFolders } from '@/lib/agent-folder-store';
 import {
   DEFAULT_CONTRIBUTION_PERIOD,
   getContributionDateRange,
@@ -674,6 +675,7 @@ function DeleteAccount({ handle, userId }: DeleteAccountProps) {
       });
 
       if (res.ok) {
+        if (userId) await forgetFolders(userId);
         // Full navigation rather than a router push: the session cookie is gone
         // and every cached RSC payload for this session is now stale.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a same-origin full reload is the point
@@ -717,8 +719,8 @@ function DeleteAccount({ handle, userId }: DeleteAccountProps) {
         <>
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
             Removes your profile, your handle, every connected account, and any
-            imported agent activity from GitAll. Your contributions on GitHub,
-            GitLab and Bitbucket are not affected.
+            agent activity from GitAll. Your contributions on GitHub, GitLab and
+            Bitbucket are not affected.
           </p>
           <button
             type="button"

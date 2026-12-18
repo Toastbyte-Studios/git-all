@@ -1,8 +1,15 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetFolders } from '@/lib/agent-folder-store';
 import type { AgentActivity } from '@/lib/types';
 import { AgentActivityPanel } from '../AgentActivityPanel';
+
+vi.mock('@/lib/agent-folder-store', () => ({
+  loadFolder: vi.fn(async () => undefined),
+  rememberFolder: vi.fn(async () => true),
+  forgetFolders: vi.fn(async () => {}),
+}));
 
 const RANGE = { from: '2025-12-17', to: '2026-12-16' };
 const SAVED: AgentActivity[] = [
@@ -47,10 +54,24 @@ afterEach(() => {
 });
 
 describe('AgentActivityPanel', () => {
-  it('stays hidden until there is something to show or import', () => {
+  it('offers to connect both agents, and nothing to remove, at first', () => {
     window.history.replaceState(null, '', '/whoami');
+    renderPanel();
 
-    expect(renderPanel().container.innerHTML).toBe('');
+    expect(
+      screen.getByRole('button', { name: 'Connect Claude Code' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Connect Codex' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
+    expect(screen.queryByLabelText(/Paste/)).toBeNull();
+  });
+
+  it('shows nothing to someone without a profile', () => {
+    const { container } = render(
+      <AgentActivityPanel initialActivity={[]} range={RANGE} userId={null} />,
+    );
+
+    expect(container.innerHTML).toBe('');
   });
 
   it('previews pasted activity without sending it', () => {
@@ -158,12 +179,12 @@ describe('AgentActivityPanel', () => {
     renderPanel(null);
 
     expect(screen.getByRole('alert').textContent).toMatch(/couldn’t be loaded/);
-    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
   });
 
   it('shows activity the server sends after a refresh', () => {
     window.history.replaceState(null, '', '/whoami');
-    const { container, rerender } = renderPanel(SAVED);
+    const { rerender } = renderPanel(SAVED);
     const refreshWith = (activity: AgentActivity[]) =>
       rerender(
         <AgentActivityPanel
@@ -176,27 +197,41 @@ describe('AgentActivityPanel', () => {
     refreshWith([{ source: 'codex', days: SAVED[0].days }]);
     expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();
     refreshWith([]);
-    expect(container.innerHTML).toBe('');
+    expect(screen.queryByRole('heading', { name: 'Codex' })).toBeNull();
   });
 
   it('says the activity is private and self-reported', () => {
     renderPanel(SAVED);
 
-    expect(screen.getByText(/Self-reported.*Only you can see it/)).toBeTruthy();
+    expect(
+      screen.getByText(/self-reported, and only you can see it/),
+    ).toBeTruthy();
   });
 
   it('removes activity only after confirming', async () => {
     window.history.replaceState(null, '', '/whoami');
     fetchMock.mockResolvedValue(Response.json({ ok: true }));
-    const { container } = renderPanel(SAVED);
+    renderPanel(SAVED);
+    const remove = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Remove agent activity',
+    });
+    // Not while the Connect controls are still busy.
+    await waitFor(() => expect(remove.disabled).toBe(false));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(remove);
     expect(fetchMock).not.toHaveBeenCalled();
-    // An import started now could be erased by the removal.
-    expect(screen.queryByRole('button', { name: 'Import more' })).toBeNull();
+    // Anything saved now could be erased by the removal.
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Connect Codex' })
+        .disabled,
+    ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Remove all' }));
 
-    await waitFor(() => expect(container.innerHTML).toBe(''));
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Claude Code' })).toBeNull(),
+    );
     expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
+    // Or the next visit would add it all back.
+    expect(forgetFolders).toHaveBeenCalledWith('USER1');
   });
 });

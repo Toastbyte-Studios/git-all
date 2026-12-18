@@ -85,11 +85,14 @@ Display is gated in the UI, not the API: `ContributionsView` shows agent data on
 
 ### Agent activity import
 
-Separate from attribution above: self-reported prompts and sessions per day, never added to commit totals. `cli/src/collect.ts` counts them from the session files Claude Code and Codex keep on the owner's machine, and only dates and counts leave it. `cli/` is published to npm as `gitall-sync`, bundled into one file by `cli/build.mjs`, so its code may only import types from `src/` (tests may import more). It has its own version in `cli/package.json`, and must never make network requests.
+Separate from attribution above: self-reported prompts and sessions per day, never added to commit totals. Neither Anthropic nor OpenAI offers a sign-in that shares this, so it is counted from the session files Claude Code and Codex keep on the owner's machine, and only dates and counts leave it. The counting is in `src/lib/agent-sessions/`, which may not use browser or Node.js APIs because both of these use it:
+
+- **Connect buttons** on `/whoami` (`AgentFolderConnect`): the owner picks the agent's session folder, `src/lib/agent-folder.ts` reads it in the browser, and they check the totals before saving. Chromium can remember the folder (`src/lib/agent-folder-store.ts`, IndexedDB, keyed by user), and later visits add new days by themselves. Removing activity must also forget the folder, or the next visit adds it back.
+- **`gitall-sync`** (`cli/`), an npm command bundled into one file by `cli/build.mjs`. It has its own version in `cli/package.json`, and must never make network requests. It copies plain text (`cli/src/format.ts`) to paste at `/whoami?import=agent-activity`, which nothing else links to.
 
 Both file formats are undocumented and change between versions. Count prompts a person typed, not replies, tool results or subagents, and check any change against real files: guesses about both formats have been wrong before.
 
-The counts reach the site by clipboard: `cli/src/main.ts` copies the plain text from `cli/src/format.ts` and opens GitAll, the owner pastes it into `AgentActivityPanel` on `/whoami?import=agent-activity`, and `src/lib/agent-activity.ts` validates it there and again in `/api/profile/agent-activity`. Don't put the counts in a link, even after `#`: Cloudflare Zaraz sends the full page address on load, before consent.
+`src/lib/agent-activity.ts` validates the counts in the browser and again in `/api/profile/agent-activity`. Don't put the counts in a link, even after `#`: Cloudflare Zaraz sends the full page address on load, before consent.
 
 `src/lib/agent-activity-store.ts` saves to `agent_activity_days` (migration 0007), keeping the higher count for a day that is already saved. Only the owner sees it. `users.show_agent_activity` exists for sharing it later, but nothing reads it yet.
 
