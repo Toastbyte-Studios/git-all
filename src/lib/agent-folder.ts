@@ -104,13 +104,19 @@ export async function filesFromHandle(
   signal?: AbortSignal,
 ): Promise<SessionFile[]> {
   const files: SessionFile[] = [];
+  // Saves time, and the agent's other folders may not be readable.
+  const canHoldSessions = (name: string, depth: number) =>
+    name !== 'subagents' &&
+    (depth > 1 ||
+      handle.name !== `.${source}` ||
+      SESSION_FOLDERS[source].includes(name));
   const walk = async (folder: FolderHandle, prefix: string, depth: number) => {
     for await (const entry of folder.values()) {
       signal?.throwIfAborted();
       const path = prefix + entry.name;
       if (entry.kind === 'file') {
         files.push({ path, open: () => entry.getFile() });
-      } else if (depth < MAX_DEPTH) {
+      } else if (depth < MAX_DEPTH && canHoldSessions(entry.name, depth)) {
         try {
           await walk(entry, `${path}/`, depth + 1);
         } catch (error) {
@@ -151,12 +157,6 @@ export interface CountOptions {
   timeZone?: string;
 }
 
-export interface CountResult {
-  days: AgentActivityDay[];
-  /** Compressed files this browser can't open. */
-  unreadable: number;
-}
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Counts prompts and sessions per day. Reads one file at a time. */
@@ -164,53 +164,41 @@ export async function countSessionFiles(
   source: AgentActivitySource,
   files: SessionFile[],
   { since, onProgress, signal, timeZone }: CountOptions = {},
-): Promise<CountResult> {
+): Promise<AgentActivityDay[]> {
   // A day early, so that no time zone can make this later than local midnight.
   const changedAfter = since
     ? (parseDateInput(since)?.getTime() ?? 0) - DAY_MS
     : 0;
   const prompts: Prompt[] = [];
-  let unreadable = 0;
 
   for (const [index, file] of files.entries()) {
     signal?.throwIfAborted();
     onProgress?.(index, files.length);
     const text = await readSession(file, changedAfter);
-    if (text === 'unreadable') unreadable += 1;
-    else if (text) {
-      prompts.push(
-        ...PROMPT_FINDERS[source](parseRecords(text.contents), file.path),
-      );
-    }
+    prompts.push(...PROMPT_FINDERS[source](parseRecords(text), file.path));
   }
   signal?.throwIfAborted();
   onProgress?.(files.length, files.length);
 
   const days = countByDay(prompts, timeZone);
-  return {
-    days: since ? days.filter(({ date }) => date >= since) : days,
-    unreadable,
-  };
+  return since ? days.filter(({ date }) => date >= since) : days;
 }
 
 const READ_ATTEMPTS = 3;
 
-/** Returns null if there is nothing to count in it. */
+/** Resolves to nothing if it hasn't changed, or is gone. */
 async function readSession(
   { path, open }: SessionFile,
   changedAfter: number,
-): Promise<{ contents: string } | 'unreadable' | null> {
+): Promise<string> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       const file = await open();
-      if (file.lastModified < changedAfter) return null;
-      const contents = isCompressed(path)
-        ? await decompress(file)
-        : await file.text();
-      return contents === null ? 'unreadable' : { contents };
+      if (file.lastModified < changedAfter) return '';
+      return isCompressed(path) ? await decompress(file) : await file.text();
     } catch (error) {
       // The agent deletes old sessions, possibly while this runs.
-      if (isNamed(error, 'NotFoundError')) return null;
+      if (isNamed(error, 'NotFoundError')) return '';
       // A session in use was written to between opening and reading it.
       // Opening it again gets the new version.
       if (isNamed(error, 'NotReadableError') && attempt < READ_ATTEMPTS) {
@@ -221,13 +209,12 @@ async function readSession(
   }
 }
 
-/** Returns null if this browser can't read the format Codex compresses to. */
-async function decompress(file: File): Promise<string | null> {
-  let stream: DecompressionStream;
-  try {
-    stream = new DecompressionStream('zstd' as CompressionFormat);
-  } catch {
-    return null;
-  }
-  return new Response(file.stream().pipeThrough(stream)).text();
+/** Codex compresses older sessions with Zstandard, which Chrome can't read. */
+async function decompress(file: File): Promise<string> {
+  // Most people have no compressed sessions, so it isn't loaded up front.
+  const [{ decompress }, data] = await Promise.all([
+    import('fzstd'),
+    file.arrayBuffer(),
+  ]);
+  return new TextDecoder().decode(decompress(new Uint8Array(data)));
 }

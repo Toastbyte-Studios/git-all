@@ -22,7 +22,10 @@ export class ActivityError extends Error {
   }
 }
 
-async function send(method: 'POST' | 'DELETE', body: object) {
+async function send(
+  method: 'POST' | 'DELETE',
+  body: object,
+): Promise<SavedAgentActivity> {
   let response: Response;
   try {
     response = await fetch(ENDPOINT, {
@@ -33,7 +36,7 @@ async function send(method: 'POST' | 'DELETE', body: object) {
   } catch {
     throw new ActivityError('Network error. Please try again.');
   }
-  if (response.ok) return response;
+  if (response.ok) return (await response.json()) as SavedAgentActivity;
 
   const data = (await response.json().catch(() => null)) as {
     error?: string;
@@ -53,16 +56,11 @@ async function send(method: 'POST' | 'DELETE', body: object) {
  * @param removals Pass for saves nobody asked for. Refused if the activity has
  *   been removed since.
  */
-export async function saveActivity(
+export const saveActivity = (
   userId: string,
   activity: AgentActivity[],
   removals?: number,
-): Promise<SavedAgentActivity> {
-  const response = await send('POST', { userId, activity, removals });
-  return (await response.json()) as SavedAgentActivity;
-}
+) => send('POST', { userId, activity, removals });
 
 /** Deletes all of a user's activity. Rejects with an {@link ActivityError}. */
-export async function removeActivity(userId: string): Promise<void> {
-  await send('DELETE', { userId });
-}
+export const removeActivity = (userId: string) => send('DELETE', { userId });

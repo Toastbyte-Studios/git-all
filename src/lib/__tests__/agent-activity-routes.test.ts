@@ -230,6 +230,11 @@ describe.skipIf(!sqliteModule)('DELETE /api/profile/agent-activity', () => {
     const response = await remove();
 
     expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      ok: true,
+      activity: [],
+      removals: 1,
+    });
     await expect(stored('USER2')).resolves.toEqual([]);
     await expect(stored('USER1')).resolves.toHaveLength(1);
   });

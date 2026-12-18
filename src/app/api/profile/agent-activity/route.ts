@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
  * Deletes all of the signed-in user's activity.
  *
  * Returns:
- * - 200 `{ ok: true }`
+ * - 200 `{ ok: true } & SavedAgentActivity` — no activity, and the new count
  * - 400 `{ error: 'invalid_body' }`
  * - 401 `{ error: 'unauthenticated' }`
  * - 409 `{ error: 'account_changed' }` — signed in as someone else
@@ -88,7 +88,8 @@ export async function DELETE(request: NextRequest) {
   const read = await readRequest(request);
   if (read instanceof NextResponse) return read;
 
-  return (await deleteAgentActivity(read.userId))
-    ? NextResponse.json({ ok: true })
+  const left = await deleteAgentActivity(read.userId);
+  return left
+    ? NextResponse.json({ ok: true, ...left })
     : fail('db_unavailable', 503);
 }

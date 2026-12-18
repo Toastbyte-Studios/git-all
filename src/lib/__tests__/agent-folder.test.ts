@@ -88,6 +88,30 @@ describe('filesFromHandle', () => {
     },
   );
 
+  it('opens no other folders', async () => {
+    const locked = () =>
+      Object.assign(folder({}), {
+        async *values() {
+          throw new DOMException('', 'NotAllowedError');
+        },
+      });
+    const handle = Object.assign(folder({}, '.claude'), {
+      async *values() {
+        yield Object.assign(locked(), { name: 'plugins' });
+        yield Object.assign(folder({}, 'projects'), {
+          async *values() {
+            yield Object.assign(locked(), { name: 'subagents' });
+            yield* folder({ 'a.jsonl': '' }).values();
+          },
+        });
+      },
+    });
+
+    expect(paths(await filesFromHandle('claude', handle))).toEqual([
+      'projects/a.jsonl',
+    ]);
+  });
+
   it('reads nothing else when the session folders are missing', async () => {
     const handle = folder({ 'history.jsonl': '', projects: {} }, '.claude');
 
@@ -176,10 +200,7 @@ describe('countSessionFiles', () => {
       options,
     );
 
-    expect(result).toEqual({
-      days: [{ date: '2026-12-09', sessions: 2, messages: 2 }],
-      unreadable: 0,
-    });
+    expect(result).toEqual([{ date: '2026-12-09', sessions: 2, messages: 2 }]);
   });
 
   it('reports progress', async () => {
@@ -207,7 +228,7 @@ describe('countSessionFiles', () => {
         Date.parse('2026-12-07T12:00:00Z'),
       );
 
-      const { days } = await countSessionFiles('claude', [old], {
+      const days = await countSessionFiles('claude', [old], {
         ...options,
         since,
       });
@@ -225,7 +246,7 @@ describe('countSessionFiles', () => {
         ].join('\n'),
       );
 
-      const { days } = await countSessionFiles('claude', [file], {
+      const days = await countSessionFiles('claude', [file], {
         ...options,
         since,
       });
@@ -233,23 +254,21 @@ describe('countSessionFiles', () => {
     });
   });
 
-  it('counts compressed files it cannot open instead of failing', async () => {
-    vi.stubGlobal(
-      'DecompressionStream',
-      class {
-        constructor() {
-          throw new TypeError('Unsupported compression format');
-        }
-      },
+  it('reads the files Codex compresses', async () => {
+    // One prompt, compressed with Node's zstd. Not made here because Node 20,
+    // like Chrome, has no zstd of its own.
+    const data = Buffer.from(
+      'KLUv/WAQAPUFAGILJSFAa6sDmIMh8foljSAQc5fw+kOHyeCcPUGraW13Ih235kxzzicIAiGBABgkBQoHCeTrHbejdD9P6HwVjXkRzXKCEgwgVVWkBDjFcCRlsVko27swUDoGt9+CLk3JoUglJKBUfZ2BrXnh658rGLKO27CHOf8W9/V1zULyzxN/XXlvrCtNLozG/Lz1QhblY17++jKMfiMPAEUDYLTxVGTEzKAIg4+xgNsDxqKs9tFZEksD5gIY5F5nrwEtQAE=',
+      'base64',
     );
-    const { unreadable } = await countSessionFiles(
-      'codex',
-      [sessionFile('a.jsonl.zst', 'x')],
-      options,
-    );
-    vi.unstubAllGlobals();
 
-    expect(unreadable).toBe(1);
+    await expect(
+      countSessionFiles(
+        'codex',
+        [{ path: 'a.jsonl.zst', open: async () => new File([data], 'a') }],
+        options,
+      ),
+    ).resolves.toEqual([{ date: '2026-12-09', sessions: 1, messages: 1 }]);
   });
 
   it('carries on when a file is deleted while counting', async () => {
@@ -264,11 +283,7 @@ describe('countSessionFiles', () => {
       claudeLine('1', '2026-12-09T10:00:00Z'),
     );
 
-    const { days } = await countSessionFiles(
-      'claude',
-      [deleted, kept],
-      options,
-    );
+    const days = await countSessionFiles('claude', [deleted, kept], options);
     expect(days).toHaveLength(1);
   });
 
@@ -288,11 +303,7 @@ describe('countSessionFiles', () => {
     };
 
     it('opens it again', async () => {
-      const { days } = await countSessionFiles(
-        'claude',
-        [changing(2)],
-        options,
-      );
+      const days = await countSessionFiles('claude', [changing(2)], options);
       expect(days).toEqual([{ date: '2026-12-09', sessions: 1, messages: 1 }]);
     });
 

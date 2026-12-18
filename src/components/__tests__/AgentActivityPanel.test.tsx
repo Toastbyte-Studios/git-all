@@ -8,7 +8,8 @@ import { AgentActivityPanel } from '../AgentActivityPanel';
 vi.mock('@/lib/agent-folder-store', () => ({
   loadFolder: vi.fn(async () => undefined),
   rememberFolder: vi.fn(async () => true),
-  forgetFolders: vi.fn(async () => {}),
+  updateFolder: vi.fn(async () => {}),
+  forgetFolders: vi.fn(async () => true),
 }));
 
 const RANGE = { from: '2025-12-17', to: '2026-12-16' };
@@ -219,7 +220,9 @@ describe('AgentActivityPanel', () => {
 
   it('removes activity only after confirming', async () => {
     window.history.replaceState(null, '', '/whoami');
-    fetchMock.mockResolvedValue(Response.json({ ok: true }));
+    fetchMock.mockResolvedValue(
+      Response.json({ ok: true, activity: [], removals: 1 }),
+    );
     renderPanel(SAVED);
     const remove = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Remove agent activity',

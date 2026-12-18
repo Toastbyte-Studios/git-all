@@ -178,14 +178,10 @@ export function AgentActivityPanel({
           disabled={busySources.length > 0}
           onConfirmingChange={setConfirmingRemoval}
           onRemove={async () => {
-            // First, so that nothing is added back if this is interrupted.
+            // If this fails, the server still refuses to add anything back.
             await forgetFolders(userId);
             setRestarts((count) => count + 1);
-            await removeActivity(userId);
-            setSaved((current) => ({
-              activity: [],
-              removals: (current?.removals ?? 0) + 1,
-            }));
+            handleSaved(await removeActivity(userId));
             setConfirmingRemoval(false);
           }}
         />

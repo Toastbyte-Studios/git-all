@@ -12,6 +12,7 @@ import {
   forgetFolders,
   loadFolder,
   rememberFolder,
+  updateFolder,
 } from '@/lib/agent-folder-store';
 import type { SavedAgentActivity } from '@/lib/types';
 import { AgentFolderConnect } from '../AgentFolderConnect';
@@ -19,7 +20,8 @@ import { AgentFolderConnect } from '../AgentFolderConnect';
 vi.mock('@/lib/agent-folder-store', () => ({
   loadFolder: vi.fn(async () => undefined),
   rememberFolder: vi.fn(async () => true),
-  forgetFolders: vi.fn(async () => {}),
+  updateFolder: vi.fn(async () => {}),
+  forgetFolders: vi.fn(async () => true),
 }));
 
 const SAVED: SavedAgentActivity = {
@@ -147,6 +149,7 @@ describe('connecting a folder', () => {
       ],
     });
     expect(rememberFolder).toHaveBeenCalledWith('USER1', 'claude', {
+      id: expect.any(String),
       handle,
       syncedAt: Date.parse('2026-12-18T20:00:00Z'),
       removals: 3,
@@ -182,6 +185,20 @@ describe('connecting a folder', () => {
     fireEvent.click(button('Cancel'));
 
     expect(button('Connect Claude Code')).toBeTruthy();
+  });
+
+  it('says so when the path could not be copied', async () => {
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValue(
+      new DOMException('', 'NotAllowedError'),
+    );
+    picker.mockRejectedValue(new DOMException('', 'AbortError'));
+    renderConnect();
+    await ready();
+    fireEvent.click(button('Connect Claude Code'));
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /couldn’t be copied.*\.claude.projects/,
+    );
   });
 
   it('says nothing when the folder window is closed', async () => {
@@ -243,6 +260,7 @@ describe('a remembered folder', () => {
   const remember = (handle: FolderHandle, removals = 3) =>
     vi.mocked(loadFolder).mockResolvedValue({
       handle,
+      id: 'connection',
       syncedAt: Date.parse('2026-12-17T20:00:00Z'),
       removals,
     });
@@ -256,10 +274,15 @@ describe('a remembered folder', () => {
       expect(onSaved).toHaveBeenCalledWith(expect.objectContaining(SAVED)),
     );
     expect(loadFolder).toHaveBeenCalledWith('USER1', 'claude');
-    expect(rememberFolder).toHaveBeenCalledWith(
-      'USER1',
-      'claude',
-      expect.objectContaining({ syncedAt: Date.parse('2026-12-18T20:00:00Z') }),
+    await waitFor(() =>
+      expect(updateFolder).toHaveBeenCalledWith(
+        'USER1',
+        'claude',
+        expect.objectContaining({
+          id: 'connection',
+          syncedAt: Date.parse('2026-12-18T20:00:00Z'),
+        }),
+      ),
     );
   });
 
@@ -342,24 +365,30 @@ describe('a remembered folder', () => {
     ).toBeTruthy();
   });
 
-  it('tries sessions it could not open again next time', async () => {
-    vi.stubGlobal('DecompressionStream', undefined);
-    const handle = folder();
-    Object.assign(handle, {
-      async *values() {
-        yield {
-          kind: 'file',
-          name: 'a.jsonl.zst',
-          getFile: async () => new File(['x'], 'a.jsonl.zst'),
-        };
-      },
-    });
+  it('explains what to do when reading is not allowed', async () => {
+    const handle = folder(newPrompt, 'prompt');
+    vi.mocked(handle.requestPermission).mockResolvedValue('denied');
     remember(handle);
     renderConnect({ hasActivity: true });
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Update Claude Code' }),
+    );
 
-    await screen.findByText(/1 compressed session couldn’t be read/);
-    expect(screen.queryByText(/^Up to date/)).toBeNull();
-    expect(rememberFolder).not.toHaveBeenCalled();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/allow it/);
+    expect(button('Update Claude Code')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stays connected when the browser cannot forget it', async () => {
+    remember(folder(line('1', '2026-12-01T10:00:00Z')));
+    renderConnect({ hasActivity: true });
+    vi.mocked(forgetFolders).mockResolvedValueOnce(false);
+    fireEvent.click(await screen.findByRole('button', { name: /Disconnect/ }));
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /still connected/,
+    );
+    expect(button(/Disconnect/)).toBeTruthy();
   });
 
   it('can be disconnected without removing activity', async () => {

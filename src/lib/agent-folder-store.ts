@@ -8,6 +8,8 @@ const DATABASE = 'gitall';
 const STORE = 'agent-folders';
 
 export interface RememberedFolder {
+  /** Unique to each time a folder is connected. */
+  id: string;
   handle: FolderHandle;
   /**
    * Everything changed before this has been counted and saved, in epoch
@@ -82,11 +84,37 @@ export async function rememberFolder(
   }
 }
 
-/** Forgets one folder, or all of a user's if no source is given. */
+/**
+ * Records that a remembered folder was updated. Does nothing if it has since
+ * been disconnected, or connected again, in another tab.
+ */
+export async function updateFolder(
+  userId: string,
+  source: AgentActivitySource,
+  folder: RememberedFolder,
+): Promise<void> {
+  const key = keyOf(userId, source);
+  try {
+    await withStore<RememberedFolder | undefined>('readwrite', (store) => {
+      const request = store.get(key);
+      request.addEventListener('success', () => {
+        if (request.result?.id === folder.id) store.put(folder, key);
+      });
+      return request;
+    });
+  } catch {
+    // The next visit counts from the same date again.
+  }
+}
+
+/**
+ * Forgets one folder, or all of a user's if no source is given. Resolves to
+ * false if that failed, so they may still be remembered.
+ */
 export async function forgetFolders(
   userId: string,
   source?: AgentActivitySource,
-): Promise<void> {
+): Promise<boolean> {
   try {
     await withStore('readwrite', (store) =>
       store.delete(
@@ -96,7 +124,8 @@ export async function forgetFolders(
             IDBKeyRange.bound(`${userId}/`, `${userId}0`, false, true),
       ),
     );
+    return true;
   } catch {
-    // Nothing is stored if storage is unavailable.
+    return false;
   }
 }

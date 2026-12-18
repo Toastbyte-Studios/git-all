@@ -123,13 +123,16 @@ export async function getAgentActivity(
 
 /**
  * Deletes all of a user's activity, and stops remembered folders in other
- * browsers from adding it back. `false` if the DB is unavailable.
+ * browsers from adding it back. Resolves to what is left, which is only the
+ * new number of removals, or null if the DB is unavailable.
  */
-export async function deleteAgentActivity(userId: string): Promise<boolean> {
+export async function deleteAgentActivity(
+  userId: string,
+): Promise<SavedAgentActivity | null> {
   const db = getDb();
-  if (!db) return false;
+  if (!db) return null;
 
-  await db.batch([
+  const results = await db.batch([
     db
       .prepare('DELETE FROM agent_activity_days WHERE user_id = ?1')
       .bind(userId),
@@ -139,6 +142,7 @@ export async function deleteAgentActivity(userId: string): Promise<boolean> {
          WHERE id = ?1`,
       )
       .bind(userId),
+    db.prepare(SELECT_REMOVALS).bind(userId),
   ]);
-  return true;
+  return { activity: [], removals: toRemovals(results[2].results) ?? 0 };
 }
