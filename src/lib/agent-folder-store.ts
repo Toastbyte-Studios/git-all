@@ -85,27 +85,45 @@ export async function rememberFolder(
 }
 
 /**
- * Records that a remembered folder was updated. Does nothing if it has since
- * been disconnected, or connected again, in another tab.
+ * Does nothing if the folder has since been disconnected, or connected again,
+ * in another tab.
  */
-export async function updateFolder(
+async function changeIfCurrent(
   userId: string,
   source: AgentActivitySource,
-  folder: RememberedFolder,
+  id: string,
+  change: (store: IDBObjectStore, key: string) => void,
 ): Promise<void> {
   const key = keyOf(userId, source);
   try {
     await withStore<RememberedFolder | undefined>('readwrite', (store) => {
       const request = store.get(key);
       request.addEventListener('success', () => {
-        if (request.result?.id === folder.id) store.put(folder, key);
+        if (request.result?.id === id) change(store, key);
       });
       return request;
     });
   } catch {
-    // The next visit counts from the same date again.
+    // The next visit tries again.
   }
 }
+
+/** Records that a remembered folder was updated, if it is still connected. */
+export const updateFolder = (
+  userId: string,
+  source: AgentActivitySource,
+  folder: RememberedFolder,
+) =>
+  changeIfCurrent(userId, source, folder.id, (store, key) =>
+    store.put(folder, key),
+  );
+
+/** Forgets a folder that can't be used any more, but not one that replaced it. */
+export const forgetConnection = (
+  userId: string,
+  source: AgentActivitySource,
+  id: string,
+) => changeIfCurrent(userId, source, id, (store, key) => store.delete(key));
 
 /**
  * Forgets one folder, or all of a user's if no source is given. Resolves to

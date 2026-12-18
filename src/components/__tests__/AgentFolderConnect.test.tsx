@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FolderHandle } from '@/lib/agent-folder';
 import {
+  forgetConnection,
   forgetFolders,
   loadFolder,
   rememberFolder,
@@ -21,6 +22,7 @@ vi.mock('@/lib/agent-folder-store', () => ({
   loadFolder: vi.fn(async () => undefined),
   rememberFolder: vi.fn(async () => true),
   updateFolder: vi.fn(async () => {}),
+  forgetConnection: vi.fn(async () => {}),
   forgetFolders: vi.fn(async () => true),
 }));
 
@@ -315,7 +317,11 @@ describe('a remembered folder', () => {
     renderConnect({ hasActivity: true });
     await ready();
 
-    expect(forgetFolders).toHaveBeenCalledWith('USER1', 'claude');
+    expect(forgetConnection).toHaveBeenCalledWith(
+      'USER1',
+      'claude',
+      'connection',
+    );
     expect(fetchMock).not.toHaveBeenCalled();
     expect(button('Connect Claude Code')).toBeTruthy();
   });
@@ -329,7 +335,11 @@ describe('a remembered folder', () => {
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/removed/);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).removals).toBe(3);
-    expect(forgetFolders).toHaveBeenCalledWith('USER1', 'claude');
+    expect(forgetConnection).toHaveBeenCalledWith(
+      'USER1',
+      'claude',
+      'connection',
+    );
     expect(button('Connect Claude Code')).toBeTruthy();
   });
 
@@ -363,6 +373,19 @@ describe('a remembered folder', () => {
     expect(
       await screen.findByRole('button', { name: 'Update Claude Code' }),
     ).toBeTruthy();
+  });
+
+  it('sends nothing if it was disconnected in another tab', async () => {
+    remember(folder(newPrompt, 'prompt'));
+    renderConnect({ hasActivity: true });
+    const update = await screen.findByRole('button', {
+      name: 'Update Claude Code',
+    });
+    vi.mocked(loadFolder).mockResolvedValue(undefined);
+    fireEvent.click(update);
+
+    await screen.findByRole('button', { name: 'Connect Claude Code' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('explains what to do when reading is not allowed', async () => {

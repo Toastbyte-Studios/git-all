@@ -33,6 +33,7 @@ import {
   type SessionFile,
 } from '@/lib/agent-folder';
 import {
+  forgetConnection,
   forgetFolders,
   loadFolder,
   rememberFolder,
@@ -171,6 +172,17 @@ export function AgentFolderConnect({
           signal,
           folder,
         );
+        // It may have been disconnected in another tab in the meantime.
+        const current = await loadFolder(userId, source);
+        if (signal.aborted) return;
+        if (current?.id !== folder.id) {
+          setStatus(
+            current
+              ? { step: 'paused', folder: current }
+              : { step: 'disconnected' },
+          );
+          return;
+        }
         if (days.length > 0) {
           setStatus({ step: 'sending' });
           const saved = await saveActivity(
@@ -189,7 +201,7 @@ export function AgentFolderConnect({
         const removed =
           reason instanceof ActivityError && reason.code === 'activity_removed';
         if (moved || removed) {
-          await forgetFolders(userId, source);
+          await forgetConnection(userId, source, folder.id);
           setStatus({ step: 'disconnected' });
           setError(
             moved
@@ -215,7 +227,7 @@ export function AgentFolderConnect({
       if (!folder) return setStatus({ step: 'disconnected' });
       if (folder.removals < initialRemovals.current) {
         // Removed in another browser. Using the folder would add it all back.
-        await forgetFolders(userId, source);
+        await forgetConnection(userId, source, folder.id);
         if (!signal.aborted) setStatus({ step: 'disconnected' });
         return;
       }

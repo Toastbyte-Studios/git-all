@@ -9,6 +9,7 @@ vi.mock('@/lib/agent-folder-store', () => ({
   loadFolder: vi.fn(async () => undefined),
   rememberFolder: vi.fn(async () => true),
   updateFolder: vi.fn(async () => {}),
+  forgetConnection: vi.fn(async () => {}),
   forgetFolders: vi.fn(async () => true),
 }));
 
