@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   agentActivityCalendar,
+  mergeSavedActivity,
   parseAgentActivity,
   parseAgentActivityText,
   summarizeAgentActivity,
@@ -147,5 +148,37 @@ describe('agentActivityCalendar', () => {
       { date: '2026-12-02', count: 4, level: 2 },
       { date: '2026-12-03', count: 0, level: 0 },
     ]);
+  });
+});
+
+describe('mergeSavedActivity', () => {
+  const saved = (removals: number, ...days: Array<[string, number]>) => ({
+    removals,
+    activity: [
+      {
+        source: 'claude' as const,
+        days: days.map(([date, messages]) => ({ date, sessions: 1, messages })),
+      },
+    ],
+  });
+  const early = saved(0, ['2026-12-01', 5], ['2026-12-02', 1]);
+  const late = saved(0, ['2026-12-02', 4], ['2026-12-03', 1]);
+  const both = saved(
+    0,
+    ['2026-12-01', 5],
+    ['2026-12-02', 4],
+    ['2026-12-03', 1],
+  );
+
+  it('gives the same result whichever reply arrives first', () => {
+    expect(mergeSavedActivity(early, late)).toEqual(both);
+    expect(mergeSavedActivity(late, early)).toEqual(both);
+  });
+
+  it('never brings back what was there before a removal', () => {
+    const after = saved(1, ['2026-12-04', 1]);
+
+    expect(mergeSavedActivity(early, after)).toEqual(after);
+    expect(mergeSavedActivity(after, early)).toEqual(after);
   });
 });

@@ -4,9 +4,9 @@ import { getAuthSession } from '@/lib/auth-session';
 import { getAvailableOAuthProviders } from '@/lib/oauth-providers';
 import { getProfileSummaryByUserId } from '@/lib/profiles';
 import type {
-  AgentActivity,
   Connection,
   ConnectionProvider,
+  SavedAgentActivity,
 } from '@/lib/types';
 import { WhoAmIClient } from './WhoAmIClient';
 
@@ -33,7 +33,7 @@ export interface ClientSession {
    * Imported Claude Code and Codex activity, or null if it couldn't be loaded.
    * Only ever sent to its owner.
    */
-  agentActivity: AgentActivity[] | null;
+  agentActivity: SavedAgentActivity | null;
   /** D1 user id, used to authorise handle changes. */
   userId: string | null;
 }
@@ -88,7 +88,7 @@ export default async function WhoAmIPage() {
   }
 
   // Loaded separately so a problem here can't hide the profile settings.
-  let agentActivity: AgentActivity[] | null = [];
+  let agentActivity: SavedAgentActivity | null = { activity: [], removals: 0 };
   try {
     if (session.userId) {
       agentActivity = await getAgentActivity(session.userId);

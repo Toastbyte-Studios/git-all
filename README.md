@@ -55,6 +55,7 @@ Gitea/Forgejo defaults to [Codeberg](https://codeberg.org), with [gitea.com](htt
 - **Per-day tooltips** and a stats bar with per-platform and combined counts.
 - **Time-range filters** for signed-in users: presets plus a custom date picker, synced to the URL (`?period=`, `?from=`, `?to=`).
 - **Embeddable SVG heatmaps** for your own README or site.
+- **Claude Code and Codex activity** &mdash; pick a folder to add a private heatmap of the prompts you type each day. It's counted in your browser, and only dates and counts are sent.
 - **Public profiles** at `/u/{handle}` once you've verified an account.
 
 ## Embeddable heatmaps

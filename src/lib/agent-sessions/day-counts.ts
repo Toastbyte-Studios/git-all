@@ -1,4 +1,4 @@
-import type { AgentActivityDay } from '../../src/lib/types';
+import type { AgentActivityDay } from '../types';
 
 /** One prompt a person typed. Deliberately has no room for what it said. */
 export interface Prompt {

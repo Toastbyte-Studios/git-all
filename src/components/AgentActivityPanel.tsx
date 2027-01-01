@@ -1,18 +1,38 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import {
+  buttonClass,
+  buttonStyle,
+  describeActivity,
+  formatDate,
+  LOCALE,
+  plural,
+  primaryButtonStyle,
+} from '@/components/agent-activity-ui';
+import { AgentFolderConnect } from '@/components/AgentFolderConnect';
 import { ContributionGrid } from '@/components/ContributionGrid';
 import {
   AGENT_ACTIVITY_LABELS,
   agentActivityCalendar,
+  mergeSavedActivity,
   parseAgentActivityText,
   summarizeAgentActivity,
 } from '@/lib/agent-activity';
-import type { AgentActivity, AgentActivityDay } from '@/lib/types';
+import { removeActivity, saveActivity } from '@/lib/agent-activity-client';
+import { forgetFolders } from '@/lib/agent-folder-store';
+import type {
+  AgentActivityDay,
+  AgentActivitySource,
+  SavedAgentActivity,
+} from '@/lib/types';
 
-const ENDPOINT = '/api/profile/agent-activity';
+const SOURCES = Object.keys(AGENT_ACTIVITY_LABELS) as AgentActivitySource[];
 
-/** `/whoami?import=agent-activity` opens the import box. */
+/**
+ * `/whoami?import=agent-activity` opens a box for pasting activity. Only the
+ * `gitall-sync` command links to it; everyone else connects a folder.
+ */
 const IMPORT_PARAM = 'import';
 const IMPORT_VALUE = 'agent-activity';
 
@@ -23,68 +43,51 @@ interface DateRange {
 
 interface AgentActivityPanelProps {
   /** What the server has, or null if it couldn't be loaded. */
-  initialActivity: AgentActivity[] | null;
+  initialActivity: SavedAgentActivity | null;
   /** The period selected on the page. */
   range: DateRange;
   userId: string | null;
 }
 
-// Fixed, because the server renders these too and may use another default.
-const LOCALE = 'en-US';
-
-const plural = (count: number, noun: string) =>
-  `${count.toLocaleString(LOCALE)} ${noun}${count === 1 ? '' : 's'}`;
-
-const formatDate = (date: string) =>
-  new Date(`${date}T00:00:00`).toLocaleDateString(LOCALE, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-
-const buttonStyle = {
-  background: 'var(--bg)',
-  border: '1px solid var(--border)',
-  color: 'var(--text-secondary)',
-};
-const buttonClass =
-  'text-xs px-3 py-1 rounded transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
-
-async function errorMessage(response: Response): Promise<string> {
-  const data = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-  if (data?.error === 'unauthenticated') {
-    return 'You’re no longer signed in. Sign in and try again.';
-  }
-  return data?.error === 'db_unavailable'
-    ? 'Profile database is unavailable. Run cf:preview or wrangler dev to use D1.'
-    : 'Something went wrong. Please try again.';
-}
-
 /**
- * The owner's own Claude Code and Codex activity, and the box for importing
- * it. Kept apart from the commit heatmaps because it is self-reported and
+ * The owner's own Claude Code and Codex activity, and the buttons to connect
+ * them. Kept apart from the commit heatmaps because it is self-reported and
  * counts prompts, not commits.
- *
- * Renders nothing for people who have no activity and didn't follow an import
- * link, since there is nothing they could do with it.
  */
 export function AgentActivityPanel({
   initialActivity,
   range,
   userId,
 }: AgentActivityPanelProps) {
-  const [activity, setActivity] = useState(initialActivity);
-  // A refresh of the page's data replaces what is shown, since activity may
-  // have been imported or removed in another tab.
+  const [saved, setSaved] = useState(initialActivity);
+  // A refresh of the page's data can include activity that was imported or
+  // removed in another tab.
   const [loadedActivity, setLoadedActivity] = useState(initialActivity);
   if (initialActivity !== loadedActivity) {
     setLoadedActivity(initialActivity);
-    setActivity(initialActivity);
+    setSaved(initialActivity && mergeSavedActivity(saved, initialActivity));
   }
+  const activity = saved?.activity;
   const [importing, setImporting] = useState(false);
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
+  const [busySources, setBusySources] = useState<AgentActivitySource[]>([]);
+  // Changing this restarts the Connect controls after a removal.
+  const [restarts, setRestarts] = useState(0);
+
+  const handleBusyChange = useCallback(
+    (source: AgentActivitySource, busy: boolean) =>
+      setBusySources((current) => {
+        const others = current.filter((other) => other !== source);
+        return busy ? [...others, source] : others;
+      }),
+    [],
+  );
+
+  const handleSaved = useCallback(
+    (incoming: SavedAgentActivity) =>
+      setSaved((current) => mergeSavedActivity(current, incoming)),
+    [],
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -101,7 +104,7 @@ export function AgentActivityPanel({
     window.history.replaceState(null, '', url);
   };
 
-  if (!userId || (activity?.length === 0 && !importing)) return null;
+  if (!userId) return null;
 
   return (
     <section className="mt-10 space-y-4" aria-labelledby="agent-activity">
@@ -114,12 +117,13 @@ export function AgentActivityPanel({
           Agent activity
         </h2>
         <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-          Self-reported: prompts you typed, counted from files on your own
-          computer. Only you can see it.
+          See how often you work with AI coding agents. GitAll reads the folder
+          you choose inside your browser and saves only dates and counts, never
+          your prompts or code. It’s self-reported, and only you can see it.
         </p>
       </div>
 
-      {!activity && (
+      {!saved && (
         <p
           role="alert"
           className="text-xs"
@@ -129,47 +133,58 @@ export function AgentActivityPanel({
         </p>
       )}
 
-      {activity?.map(({ source, days }) => (
-        <ActivityGrid
-          key={source}
-          label={AGENT_ACTIVITY_LABELS[source]}
-          days={days}
-          range={range}
-        />
-      ))}
+      {saved &&
+        SOURCES.map((source) => {
+          const days = saved.activity.find(
+            (entry) => entry.source === source,
+          )?.days;
+          return (
+            <div key={`${source}-${restarts}`} className="space-y-2">
+              {days && (
+                <ActivityGrid
+                  label={AGENT_ACTIVITY_LABELS[source]}
+                  days={days}
+                  range={range}
+                />
+              )}
+              <AgentFolderConnect
+                source={source}
+                userId={userId}
+                hasActivity={days !== undefined}
+                removals={saved.removals}
+                // Anything saved during a removal could be erased by it.
+                disabled={confirmingRemoval}
+                onSaved={handleSaved}
+                onBusyChange={handleBusyChange}
+              />
+            </div>
+          );
+        })}
 
       {importing && (
         <ImportBox
+          userId={userId}
           onCancel={closeImport}
-          onSaved={(saved) => {
-            setActivity(saved);
+          onSaved={(incoming) => {
+            handleSaved(incoming);
             closeImport();
           }}
         />
       )}
 
-      {activity && !importing && (
-        // One at a time: an import saved during a removal could be erased.
-        <div className="flex gap-2">
-          {!confirmingRemoval && (
-            <button
-              type="button"
-              onClick={() => setImporting(true)}
-              className={buttonClass}
-              style={buttonStyle}
-            >
-              Import more
-            </button>
-          )}
-          <RemoveButton
-            confirming={confirmingRemoval}
-            onConfirmingChange={setConfirmingRemoval}
-            onRemoved={() => {
-              setActivity([]);
-              setConfirmingRemoval(false);
-            }}
-          />
-        </div>
+      {activity && activity.length > 0 && !importing && (
+        <RemoveButton
+          confirming={confirmingRemoval}
+          disabled={busySources.length > 0}
+          onConfirmingChange={setConfirmingRemoval}
+          onRemove={async () => {
+            // If this fails, the server still refuses to add anything back.
+            await forgetFolders(userId);
+            setRestarts((count) => count + 1);
+            handleSaved(await removeActivity(userId));
+            setConfirmingRemoval(false);
+          }}
+        />
       )}
     </section>
   );
@@ -262,11 +277,13 @@ function DayTable({
 }
 
 function ImportBox({
+  userId,
   onCancel,
   onSaved,
 }: {
+  userId: string;
   onCancel: () => void;
-  onSaved: (activity: AgentActivity[]) => void;
+  onSaved: (saved: SavedAgentActivity) => void;
 }) {
   const id = useId();
   const [text, setText] = useState('');
@@ -285,19 +302,10 @@ function ImportBox({
     setSaving(true);
     setSaveError(null);
     try {
-      const response = await fetch(ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ activity: preview }),
-      });
-      if (response.ok) {
-        const data = (await response.json()) as { activity: AgentActivity[] };
-        onSaved(data.activity);
-        return;
-      }
-      setSaveError(await errorMessage(response));
-    } catch {
-      setSaveError('Network error. Please try again.');
+      onSaved(await saveActivity(userId, preview));
+      return;
+    } catch (reason) {
+      setSaveError((reason as Error).message);
     }
     setSaving(false);
   };
@@ -341,16 +349,11 @@ function ImportBox({
           style={{ color: 'var(--text-secondary)' }}
         >
           <ul className="space-y-1">
-            {preview.map(({ source, days }) => {
-              const summary = summarizeAgentActivity(days);
-              return (
-                summary && (
-                  <li key={source} style={{ color: 'var(--text-primary)' }}>
-                    {`${AGENT_ACTIVITY_LABELS[source]}: ${plural(summary.prompts, 'prompt')} on ${plural(summary.activeDays, 'day')}, ${formatDate(summary.from)} to ${formatDate(summary.to)}`}
-                  </li>
-                )
-              );
-            })}
+            {preview.map((entry) => (
+              <li key={entry.source} style={{ color: 'var(--text-primary)' }}>
+                {describeActivity(entry)}
+              </li>
+            ))}
           </ul>
           <p>
             Saving adds these dates and counts to your account. For days you’ve
@@ -376,10 +379,7 @@ function ImportBox({
             onClick={handleSave}
             disabled={saving}
             className={`${buttonClass} font-semibold`}
-            style={{
-              background: 'var(--accent)',
-              color: 'var(--on-accent)',
-            }}
+            style={primaryButtonStyle}
           >
             {saving ? 'Saving…' : 'Save'}
           </button>
@@ -400,12 +400,15 @@ function ImportBox({
 
 function RemoveButton({
   confirming,
+  disabled,
   onConfirmingChange,
-  onRemoved,
+  onRemove,
 }: {
   confirming: boolean;
+  disabled: boolean;
   onConfirmingChange: (confirming: boolean) => void;
-  onRemoved: () => void;
+  /** Rejects with a message that can be shown. */
+  onRemove: () => Promise<void>;
 }) {
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -414,14 +417,9 @@ function RemoveButton({
     setRemoving(true);
     setError(null);
     try {
-      const response = await fetch(ENDPOINT, { method: 'DELETE' });
-      if (response.ok) {
-        onRemoved();
-        return;
-      }
-      setError(await errorMessage(response));
-    } catch {
-      setError('Network error. Please try again.');
+      await onRemove();
+    } catch (reason) {
+      setError((reason as Error).message);
     }
     setRemoving(false);
   };
@@ -431,10 +429,11 @@ function RemoveButton({
       <button
         type="button"
         onClick={() => onConfirmingChange(true)}
+        disabled={disabled}
         className={buttonClass}
         style={buttonStyle}
       >
-        Remove
+        Remove agent activity
       </button>
     );
   }
@@ -442,8 +441,8 @@ function RemoveButton({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-        Remove all imported activity? Older days may no longer be on your
-        computer to import again.
+        Remove all agent activity and disconnect? Older days may no longer be on
+        your computer to add again.
       </p>
       <button
         type="button"

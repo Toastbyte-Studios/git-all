@@ -42,7 +42,7 @@ const SESSION: ClientSession = {
   handle: null,
   isPublic: false,
   showAgentAttribution: false,
-  agentActivity: [],
+  agentActivity: { activity: [], removals: 0 },
   userId: null,
 };
 

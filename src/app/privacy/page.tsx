@@ -9,8 +9,11 @@ import type React from 'react';
 //   src/lib/auth-cookies.ts          what sign-out / deletion clears
 //   src/lib/profiles.ts              what D1 stores; the public projection
 //   src/lib/agent-activity-store.ts  what an agent activity import stores
-//   cli/src/                         what is counted on the person's computer,
-//                                    and that only dates and counts leave it
+//   src/lib/agent-folder.ts          what is read from a connected folder, and
+//                                    that only dates and counts come out
+//   src/lib/agent-folder-store.ts    what the browser remembers about it
+//   src/components/AgentFolderConnect.tsx  when activity is sent
+//   cli/src/                         the same counting, as a command
 //   src/lib/analytics-server.ts      the GA4 client_id derivation; the
 //                                    server-side consent gate
 //   src/lib/analytics-client.ts      the Zaraz / server-fallback split; the
@@ -77,7 +80,7 @@ export const metadata: Metadata = {
 // changed from legitimate interests to consent. That is a material change, not
 // a wording fix, so the effective date moves rather than only the update date.
 const EFFECTIVE_DATE = 'September 1, 2026';
-const LAST_UPDATED = 'December 16, 2026';
+const LAST_UPDATED = 'December 18, 2026';
 const GA4_EVENT_RETENTION = '2 months';
 const GA4_USER_RETENTION = '14 months';
 
@@ -239,20 +242,25 @@ export default function PrivacyPage() {
             when it was calculated. Turning the setting off deletes it.
           </li>
           <li>
-            Only if you import it: your Claude Code and Codex activity. For each
-            day, that is the number of prompts you typed and the number of
-            sessions you typed them in. They are counted on your own computer,
-            and you see them before you save. We never receive your prompts, the
+            Only if you connect Claude Code or Codex: your activity in them. For
+            each day, that is the number of prompts you typed and the number of
+            sessions you typed them in. You choose a folder, your browser reads
+            the session files in it and counts them on your own computer, and
+            you see the totals before they are first saved. After that, your
+            browser can add new days automatically, as described under “Data
+            stored locally in your browser”. The session files contain your
+            conversations, but we never receive them: not your prompts, the
             agent’s replies, or the names of your files or projects. You can
-            remove this at any time from your settings.
+            remove this at any time from your settings. We count how many times
+            you have, so that a browser that still remembers the folder can’t
+            add it back.
           </li>
         </ul>
         <p>
           Otherwise, we keep this until you delete your account. Deleting
           removes the account record, every connected-account record, your old
-          handles, any saved summary, and any imported agent activity. Once that
-          is done, your current and old handles are free for someone else to
-          claim.
+          handles, any saved summary, and any agent activity. Once that is done,
+          your current and old handles are free for someone else to claim.
         </p>
       </Section>
 
@@ -271,7 +279,7 @@ export default function PrivacyPage() {
           avatar for each connected account. If you turn on “Agent-attributed
           commits”, it also shows how many of your commits are attributed to AI
           coding agents. It does not show your GitAll user ID, your provider
-          account IDs, or any agent activity you have imported, which only you
+          account IDs, or your Claude Code and Codex activity, which only you
           can see.
         </p>
         <p>
@@ -505,6 +513,17 @@ export default function PrivacyPage() {
           are tied to no account, and clearing your browser data removes them.
         </p>
         <p>
+          If you connect Claude Code or Codex in a browser that can remember a
+          folder, such as Chrome or Edge, it keeps a reference to the folder you
+          chose and the time it was last read, in a storage area called
+          IndexedDB. This is linked to your GitAll account, so that it is never
+          used for someone else’s. Each time you open your settings page, and
+          only while your browser still allows it, the page reads the files that
+          have changed and sends any new daily counts. Disconnecting stops this.
+          So does removing your activity, deleting your account, or withdrawing
+          the permission in your browser.
+        </p>
+        <p>
           Your analytics consent choice is deliberately <em>not</em> kept here.
           It lives in the <code>analytics-consent</code> cookie described above,
           because our servers have to be able to read it — local storage is
@@ -626,13 +645,16 @@ export default function PrivacyPage() {
             servers”.
           </li>
           <li>Disconnect a provider without deleting your account.</li>
-          <li>Remove imported agent activity without deleting your account.</li>
+          <li>
+            Disconnect Claude Code or Codex, or remove their activity, without
+            deleting your account.
+          </li>
           <li>
             Delete your account from your settings. This removes your profile,
             every connected account, your old handles, any saved agent summary,
-            and any imported agent activity from our database and clears your
-            session and token cookies. It cannot be undone. Signing in again
-            afterwards creates a new, empty profile.
+            and any agent activity from our database and clears your session and
+            token cookies. It cannot be undone. Signing in again afterwards
+            creates a new, empty profile.
           </li>
           <li>Sign out to clear your cookies without deleting anything.</li>
         </ul>
